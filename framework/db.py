@@ -194,5 +194,5 @@ async def build_registry(project: ProjectConfig) -> DatabaseRegistry:
                 cancelled_during_cleanup = True
         cleanup.result()
         if cancelled_during_cleanup:
-            raise asyncio.CancelledError
+            raise asyncio.CancelledError from None
         raise
