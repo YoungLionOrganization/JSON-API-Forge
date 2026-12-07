@@ -130,3 +130,5 @@ Official distribution is controlled by Cavanşir Qurbanzadə (`@Cavanshirpro`) o
 Responses use `Accept-Encoding: identity` so the response limit applies before decompression. Servers and proxies must honor this request; unsolicited compressed responses raise `ForgeHTTPError` before their body is read. The SDK reserves this transport header.
 
 JSON responses now reject duplicate object member names at every nesting level (including escaped equivalents). Sync and async clients raise `ForgeDuplicateJSONMemberError`, a subclass of `ForgeHTTPError`, with status and request ID but without echoing ambiguous member names or values. Successful raw-byte responses remain unchanged; duplicate members in HTTP error bodies are not trusted as structured detail.
+
+Sync and async response budgets accept exact integer byte counts only (not booleans, floats or strings). The default response budget remains 8 MiB. The constructor-only max_response_bytes_ceiling defaults to 64 MiB and cannot exceed 1 GiB. Both the default and each request override must be between 1024 bytes and the configured ceiling. Invalid values fail before network I/O.
