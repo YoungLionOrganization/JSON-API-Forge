@@ -49,13 +49,23 @@ def manifest_schema() -> dict:
     return schema
 
 
-def write_schemas(directory: Path) -> list[Path]:
-    directory.mkdir(parents=True, exist_ok=True)
+def _schema_outputs(directory: Path) -> dict[Path, bytes]:
     outputs = {
         directory / "project.schema.json": project_schema(),
         directory / "manifest.schema.json": manifest_schema(),
         directory / "fragment.schema.json": fragment_schema(),
     }
+    return {path: (json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode("utf-8") for path, value in outputs.items()}
+
+
+def check_schemas(directory: Path) -> list[Path]:
+    """Return missing or stale generated schemas without modifying the tree."""
+    return [path for path, expected in _schema_outputs(directory).items() if not path.is_file() or path.read_bytes() != expected]
+
+
+def write_schemas(directory: Path) -> list[Path]:
+    directory.mkdir(parents=True, exist_ok=True)
+    outputs = _schema_outputs(directory)
     for path, value in outputs.items():
-        path.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+        path.write_bytes(value)
     return list(outputs)

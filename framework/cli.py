@@ -350,8 +350,14 @@ def cmd_secrets(args: argparse.Namespace) -> None:
 
 def cmd_schema(args: argparse.Namespace) -> None:
     root = _root(args)
-    from .schema import write_schemas
+    from .schema import check_schemas, write_schemas
 
+    if args.check:
+        stale = check_schemas(root / "schemas")
+        if stale:
+            raise SystemExit("Missing or stale generated schemas: " + ", ".join(path.name for path in stale))
+        print("Generated configuration schemas are up to date")
+        return
     paths = write_schemas(root / "schemas")
     for path in paths:
         print(path)
@@ -479,6 +485,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_secrets)
 
     p = sub.add_parser("schema", help="Regenerate JSON Schemas from typed config models")
+    p.add_argument("--check", action="store_true", help="Fail if generated configuration schemas differ; do not write files")
     p.set_defaults(func=cmd_schema)
 
     p = sub.add_parser("openapi", help="Export the generated OpenAPI document")
