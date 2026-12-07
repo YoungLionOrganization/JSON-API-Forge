@@ -317,20 +317,17 @@ async def consume_bootstrap(engine: AsyncEngine, project_slug: str) -> None:
 def _expand_role_permissions(project: ProjectConfig, roles: set[str]) -> set[str]:
     out = set()
     seen = set()
-
-    def walk(role: str):
+    pending = list(roles)
+    while pending:
+        role = pending.pop()
         if role in seen:
-            return
+            continue
         seen.add(role)
         spec = project.roles.get(role)
         if not spec:
-            return
+            continue
         out.update(spec.permissions)
-        for parent in spec.inherits:
-            walk(parent)
-
-    for role in roles:
-        walk(role)
+        pending.extend(spec.inherits)
     return out
 
 

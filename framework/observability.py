@@ -16,6 +16,18 @@ _AUDIT_DROPPED = (
     Counter("json_api_forge_audit_dropped_total", "Audit events dropped because the bounded queue was full") if Counter else None
 )
 _AUDIT_WRITE_FAILURES = Counter("json_api_forge_audit_write_failures_total", "Failed audit database batch writes") if Counter else None
+_CONCURRENCY_REJECTED = (
+    Counter("json_api_forge_concurrency_rejections_total", "Requests rejected by the concurrency gate", ["reason"]) if Counter else None
+)
+_MEMORY_LIMITER_BUCKETS = (
+    Gauge("json_api_forge_memory_limiter_buckets", "Live in-process rate limiter buckets", ["kind"]) if Gauge else None
+)
+_MEMORY_LIMITER_OVERFLOW = (
+    Counter("json_api_forge_memory_limiter_overflow_total", "Rate limit checks routed to overflow buckets") if Counter else None
+)
+_MEMORY_LIMITER_REJECTED = (
+    Counter("json_api_forge_memory_limiter_rejected_total", "Memory rate limit rejections", ["kind"]) if Counter else None
+)
 _AUDIT_QUEUE = Gauge("json_api_forge_audit_queue_size", "Current audit queue depth") if Gauge else None
 _STAGES = (
     Histogram("json_api_forge_stage_duration_seconds", "Startup and request stage latency", ["project", "stage"]) if Histogram else None
@@ -42,6 +54,27 @@ def observe(project: str, method: str, status: int, seconds: float) -> None:
         return
     _REQUESTS.labels(project=project or "global", method=method, status=str(status)).inc()
     _LATENCY.labels(project=project or "global", method=method).observe(seconds)
+
+
+def observe_concurrency_rejection(reason: str) -> None:
+    if _CONCURRENCY_REJECTED is not None:
+        _CONCURRENCY_REJECTED.labels(reason=reason).inc()
+
+
+def observe_memory_limiter_buckets(normal_delta: int, overflow_delta: int) -> None:
+    if _MEMORY_LIMITER_BUCKETS is not None:
+        _MEMORY_LIMITER_BUCKETS.labels(kind="normal").inc(normal_delta)
+        _MEMORY_LIMITER_BUCKETS.labels(kind="overflow").inc(overflow_delta)
+
+
+def observe_memory_limiter_overflow() -> None:
+    if _MEMORY_LIMITER_OVERFLOW is not None:
+        _MEMORY_LIMITER_OVERFLOW.inc()
+
+
+def observe_memory_limiter_rejection(*, overflow: bool) -> None:
+    if _MEMORY_LIMITER_REJECTED is not None:
+        _MEMORY_LIMITER_REJECTED.labels(kind="overflow" if overflow else "normal").inc()
 
 
 def observe_audit_drop(count: int = 1) -> None:

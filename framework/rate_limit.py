@@ -8,6 +8,8 @@ from hashlib import sha256
 
 from fastapi import HTTPException
 
+from .observability import observe_memory_limiter_buckets, observe_memory_limiter_overflow, observe_memory_limiter_rejection
+
 
 @dataclass(slots=True)
 class Bucket:
@@ -26,6 +28,13 @@ class MemoryRateLimiter:
         self._overflow_buckets: dict[str, Bucket] = {}
         self._lock = asyncio.Lock()
         self._next_cleanup = time.monotonic() + self.cleanup_interval_seconds
+        self._reported_buckets = (0, 0)
+
+    def _report_occupancy(self) -> None:
+        counts = (len(self._buckets), len(self._overflow_buckets))
+        if counts != self._reported_buckets:
+            observe_memory_limiter_buckets(counts[0] - self._reported_buckets[0], counts[1] - self._reported_buckets[1])
+            self._reported_buckets = counts
 
     def _cleanup_locked(self, now: float) -> None:
         if now < self._next_cleanup and len(self._buckets) <= self.max_buckets:
@@ -57,11 +66,15 @@ class MemoryRateLimiter:
                     self._overflow_buckets[key] = bucket
                 else:
                     self._buckets[key] = bucket
+            self._report_occupancy()
+            if overflow:
+                observe_memory_limiter_overflow()
             bucket.tokens = min(capacity, bucket.tokens + (now - bucket.updated) * refill)
             bucket.updated = now
             bucket.last_seen = now
             bucket.safe_expire_at = now + safe_idle
             if bucket.tokens < 1.0:
+                observe_memory_limiter_rejection(overflow=overflow)
                 raise HTTPException(
                     status_code=429,
                     detail="Rate limit exceeded",
@@ -76,6 +89,7 @@ class MemoryRateLimiter:
         async with self._lock:
             self._buckets.clear()
             self._overflow_buckets.clear()
+            self._report_occupancy()
 
 
 class RedisRateLimiter:
