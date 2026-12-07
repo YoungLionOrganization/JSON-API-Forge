@@ -6,9 +6,9 @@ import json
 import threading
 from types import SimpleNamespace
 
+import portalocker
 import pytest
 from fastapi import HTTPException
-from filelock import FileLock
 
 import framework.editor_api as editor
 from framework.editor_api import DocumentWrite, EditorControlPlane
@@ -33,7 +33,7 @@ def control_for(tmp_path):
 async def test_save_locks_and_files_stay_in_the_same_worker(tmp_path, monkeypatch):
     control, _, target, payload = control_for(tmp_path)
     activity = []
-    native = FileLock
+    native = portalocker.Lock
 
     def lock_factory(*args, **kwargs):
         lock = native(*args, **kwargs)
@@ -55,7 +55,7 @@ async def test_save_locks_and_files_stay_in_the_same_worker(tmp_path, monkeypatc
         activity.append(("stage", threading.get_ident()))
         return stage(*args)
 
-    monkeypatch.setattr(editor, "FileLock", lock_factory)
+    monkeypatch.setattr(editor.portalocker, "Lock", lock_factory)
     monkeypatch.setattr(control, "_stage_project", track_stage)
     main_thread = threading.get_ident()
     digest = await control.write_document("Notes", "config/resources.json", payload)
@@ -112,10 +112,10 @@ async def test_cancelled_lock_wait_does_not_acquire_a_lock_after_returning(tmp_p
     control, project, _, payload = control_for(tmp_path)
     control._lock_dir.mkdir()
     path = control._lock_dir / (hashlib.sha256(str(project).encode()).hexdigest() + ".lock")
-    held = FileLock(path)
+    held = portalocker.Lock(path, mode="a+b", timeout=0)
     held.acquire()
     attempted = threading.Event()
-    native = editor.FileLock
+    native = editor.portalocker.Lock
 
     def lock_factory(*args, **kwargs):
         lock = native(*args, **kwargs)
@@ -130,7 +130,7 @@ async def test_cancelled_lock_wait_does_not_acquire_a_lock_after_returning(tmp_p
 
         return TrackingLock()
 
-    monkeypatch.setattr(editor, "FileLock", lock_factory)
+    monkeypatch.setattr(editor.portalocker, "Lock", lock_factory)
     task = asyncio.create_task(control.write_document("Notes", "config/resources.json", payload))
     try:
         assert await asyncio.to_thread(attempted.wait, 1)
@@ -172,7 +172,7 @@ async def test_project_busy_deadline_is_preserved(tmp_path, monkeypatch):
     control, project, _, payload = control_for(tmp_path)
     control._lock_dir.mkdir()
     path = control._lock_dir / (hashlib.sha256(str(project).encode()).hexdigest() + ".lock")
-    held = FileLock(path)
+    held = portalocker.Lock(path, mode="a+b", timeout=0)
     held.acquire()
     ticks = iter([0, 11])
     monkeypatch.setattr(editor, "time", SimpleNamespace(monotonic=lambda: next(ticks, 11)))

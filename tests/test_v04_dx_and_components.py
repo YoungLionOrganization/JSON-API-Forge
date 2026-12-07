@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException, UploadFile
 from jsonschema import Draft202012Validator
+from portalocker import Lock
 from starlette.datastructures import Headers
 from starlette.requests import Request
 
@@ -109,6 +110,12 @@ def test_datasources_file_read_query_and_mutations(tmp_path):
             allowed_filters=["kind"],
             allowed_sort=["name"],
         )
+        bounded = source.model_copy(update={"file_lock_timeout_seconds": 0.05})
+        with Lock(tmp_path / "items.json.forge.lock"):
+            with pytest.raises(HTTPException, match="Data source file is busy") as busy:
+                await manager.create(bounded, {"name": "blocked"})
+        assert busy.value.status_code == 503
+        assert busy.value.headers == {"Retry-After": "1"}
         result = await manager.read(source, _request(b"kind=x&sort=name&limit=1"))
         assert result["total"] == 2 and result["items"][0]["name"] == "a"
         created = await manager.create(source, {"name": "d", "kind": "z"})
@@ -124,6 +131,22 @@ def test_datasources_file_read_query_and_mutations(tmp_path):
         await manager.close()
 
     asyncio.run(run())
+
+
+def test_datasource_mutation_rejects_linked_lock(tmp_path):
+    manager = DataSourceManager(_project(tmp_path))
+    (tmp_path / "items.json").write_text("[]", encoding="utf-8")
+    unrelated = tmp_path / "unrelated.txt"
+    unrelated.write_text("preserve this file", encoding="utf-8")
+    try:
+        (tmp_path / "items.json.forge.lock").symlink_to(unrelated)
+    except OSError:
+        pytest.skip("This account cannot create a symlink")
+    source = DataSourceConfig(name="items", type="json_file", file="items.json", public=True, public_write=True, writable=True)
+    with pytest.raises(HTTPException, match="symbolic link"):
+        asyncio.run(manager.create(source, {"name": "blocked"}))
+    assert unrelated.read_text(encoding="utf-8") == "preserve this file"
+    assert (tmp_path / "items.json").read_text(encoding="utf-8") == "[]"
 
 
 def test_cache_singleflight_stale_and_generation():

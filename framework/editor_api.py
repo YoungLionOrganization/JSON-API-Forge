@@ -16,11 +16,10 @@ import uuid
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
+import portalocker
 from dotenv import dotenv_values
 from fastapi import APIRouter, FastAPI, HTTPException, Request, Response, UploadFile, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import FileResponse, HTMLResponse
-from filelock import FileLock
-from filelock import Timeout as FileLockTimeout
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .config import _load_project_dir
@@ -28,6 +27,7 @@ from .doctor import is_weak_secret
 from .editor_call_client import call_client_page, parse_ice_servers
 from .editor_database import browse_rows, database_catalog
 from .editor_identity import EDITOR_PERMISSIONS, EditorAccess, EditorIdentityStore, EditorPrincipal
+from .file_safety import open_lock_file
 from .io_tasks import finish_io, flush_file
 from .protection import client_ip, host_allowed, ip_allowed, request_is_https
 from .runtime import ProjectRuntime
@@ -430,16 +430,16 @@ class EditorControlPlane:
                     continue
                 shutil.copyfile(source, target_dir / source.name, follow_symlinks=False)
 
-    def _acquire_project_lock(self, project: Path, cancelled: threading.Event) -> FileLock | None:
+    def _acquire_project_lock(self, project: Path, cancelled: threading.Event) -> portalocker.Lock | None:
         self._lock_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         name = hashlib.sha256(str(project).encode("utf-8")).hexdigest() + ".lock"
-        lock = FileLock(self._lock_dir / name)
+        lock = portalocker.Lock(self._lock_dir / name, mode="a+b", timeout=0, opener=open_lock_file)
         deadline = time.monotonic() + 10
         while not cancelled.is_set():
             try:
-                lock.acquire(timeout=0)
+                lock.acquire()
                 return lock
-            except FileLockTimeout as exc:
+            except portalocker.exceptions.AlreadyLocked as exc:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise HTTPException(status_code=503, detail="Project is busy; retry the save", headers={"Retry-After": "1"}) from exc
@@ -521,8 +521,8 @@ class EditorControlPlane:
         }
 
     def _write_document_sync(self, project, target, normalized, data, payload, cancelled):
-        # FileLock keeps ownership per thread: acquire, stage, publish and release
-        # must stay in one worker, including validation/atomic-write failures.
+        # Keep lock ownership, staging, publication and release in one IO worker,
+        # including validation/atomic-write failures.
         lock = self._acquire_project_lock(project, cancelled)
         if lock is None:
             return
