@@ -352,7 +352,7 @@ def cmd_schema(args: argparse.Namespace) -> None:
     root = _root(args)
     from .schema import check_schemas, write_schemas
 
-    if args.check:
+    if getattr(args, "check", False):
         stale = check_schemas(root / "schemas")
         if stale:
             raise SystemExit("Missing or stale generated schemas: " + ", ".join(path.name for path in stale))
