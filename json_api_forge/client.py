@@ -242,6 +242,18 @@ def _require_identity_encoding(response: httpx.Response) -> None:
         )
 
 
+_DEFAULT_RESPONSE_CEILING = 64 * 1024 * 1024
+_ABSOLUTE_RESPONSE_CEILING = 1024 * 1024 * 1024
+
+
+def _validate_response_budget(value: int, ceiling: int, *, name: str = "max_response_bytes") -> int:
+    if type(value) is not int:
+        raise TypeError(f"{name} must be an integer number of bytes")
+    if not 1024 <= value <= ceiling:
+        raise ValueError(f"{name} must be between 1024 and {ceiling} bytes")
+    return value
+
+
 def _bounded_content(response: httpx.Response, max_response_bytes: int) -> bytes:
     _require_identity_encoding(response)
     raw_length = response.headers.get("Content-Length")
@@ -339,6 +351,7 @@ class ForgeClient:
         api_key: str | None = None,
         timeout: float = 10.0,
         max_response_bytes: int = 8 * 1024 * 1024,
+        max_response_bytes_ceiling: int = _DEFAULT_RESPONSE_CEILING,
         allow_insecure_http: bool = False,
         transport: httpx.BaseTransport | None = None,
         retry_policy: RetryPolicy | None = None,
@@ -350,10 +363,11 @@ class ForgeClient:
             raise ValueError("api_key must be non-empty, at most 4096 characters, and contain no whitespace or controls")
         if not math.isfinite(timeout) or not 0 < timeout <= 900:
             raise ValueError("timeout must be finite and between 0 and 900 seconds")
-        if int(max_response_bytes) < 1024:
-            raise ValueError("max_response_bytes must be at least 1024")
+        self._max_response_bytes_ceiling = _validate_response_budget(
+            max_response_bytes_ceiling, _ABSOLUTE_RESPONSE_CEILING, name="max_response_bytes_ceiling"
+        )
+        self.max_response_bytes = _validate_response_budget(max_response_bytes, self._max_response_bytes_ceiling)
         self.api_key = api_key
-        self.max_response_bytes = int(max_response_bytes)
         self.retry_policy = retry_policy
         self.observer = observer
         self._client = httpx.Client(
@@ -385,9 +399,9 @@ class ForgeClient:
         observed_path = normalized_path.split("?", 1)[0]
         if json_body is not None and files is not None:
             raise ValueError("json_body and files cannot be sent together")
-        response_limit = self.max_response_bytes if max_response_bytes is None else int(max_response_bytes)
-        if response_limit < 1024:
-            raise ValueError("max_response_bytes must be at least 1024")
+        response_limit = _validate_response_budget(
+            self.max_response_bytes if max_response_bytes is None else max_response_bytes, self._max_response_bytes_ceiling
+        )
         effective_request_id = request_id or str(uuid.uuid4())
         attempt = 0
         while True:
@@ -547,6 +561,7 @@ class AsyncForgeClient:
         api_key: str | None = None,
         timeout: float = 10.0,
         max_response_bytes: int = 8 * 1024 * 1024,
+        max_response_bytes_ceiling: int = _DEFAULT_RESPONSE_CEILING,
         allow_insecure_http: bool = False,
         transport: httpx.AsyncBaseTransport | None = None,
         retry_policy: RetryPolicy | None = None,
@@ -558,10 +573,11 @@ class AsyncForgeClient:
             raise ValueError("api_key must be non-empty, at most 4096 characters, and contain no whitespace or controls")
         if not math.isfinite(timeout) or not 0 < timeout <= 900:
             raise ValueError("timeout must be finite and between 0 and 900 seconds")
-        if int(max_response_bytes) < 1024:
-            raise ValueError("max_response_bytes must be at least 1024")
+        self._max_response_bytes_ceiling = _validate_response_budget(
+            max_response_bytes_ceiling, _ABSOLUTE_RESPONSE_CEILING, name="max_response_bytes_ceiling"
+        )
+        self.max_response_bytes = _validate_response_budget(max_response_bytes, self._max_response_bytes_ceiling)
         self.api_key = api_key
-        self.max_response_bytes = int(max_response_bytes)
         self.retry_policy = retry_policy
         self.observer = observer
         self._client = httpx.AsyncClient(
@@ -593,9 +609,9 @@ class AsyncForgeClient:
         observed_path = normalized_path.split("?", 1)[0]
         if json_body is not None and files is not None:
             raise ValueError("json_body and files cannot be sent together")
-        response_limit = self.max_response_bytes if max_response_bytes is None else int(max_response_bytes)
-        if response_limit < 1024:
-            raise ValueError("max_response_bytes must be at least 1024")
+        response_limit = _validate_response_budget(
+            self.max_response_bytes if max_response_bytes is None else max_response_bytes, self._max_response_bytes_ceiling
+        )
         effective_request_id = request_id or str(uuid.uuid4())
         attempt = 0
         while True:
