@@ -9,11 +9,13 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from weakref import ReferenceType, ref
 
 import httpx
 import jwt
 from fastapi import HTTPException, Request, status
 from sqlalchemy import Boolean, Column, DateTime, Integer, MetaData, String, Table, Text, insert, select, update
+from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -340,7 +342,14 @@ def has_permission(principal: Principal, required: str | None) -> bool:
     return True if not required else any(permission_matches(p, required) for p in principal.permissions)
 
 
-_api_key_auth_cache: OrderedDict[tuple[str, str], tuple[float, dict[str, Any]]] = OrderedDict()
+_ApiKeyCacheKey = tuple[str, ReferenceType[Engine], str]
+_api_key_auth_cache: OrderedDict[_ApiKeyCacheKey, tuple[float, dict[str, Any]]] = OrderedDict()
+
+
+def _api_key_cache_key(project: ProjectConfig, engine: AsyncEngine, key_hash: str) -> _ApiKeyCacheKey:
+    # The runtime creates a new engine for each registry generation. Weak
+    # references prevent cache entries from keeping retired engines alive.
+    return project.slug, ref(engine.sync_engine), key_hash
 
 
 def clear_api_key_auth_cache(project_slug: str | None = None) -> None:
@@ -351,10 +360,10 @@ def clear_api_key_auth_cache(project_slug: str | None = None) -> None:
         _api_key_auth_cache.pop(key, None)
 
 
-def _cached_api_key_row(project: ProjectConfig, key_hash: str) -> dict[str, Any] | None:
+def _cached_api_key_row(project: ProjectConfig, engine: AsyncEngine, key_hash: str) -> dict[str, Any] | None:
     if project.security.api_key_cache_ttl_seconds <= 0:
         return None
-    cache_key = (project.slug, key_hash)
+    cache_key = _api_key_cache_key(project, engine, key_hash)
     item = _api_key_auth_cache.get(cache_key)
     if item is None:
         return None
@@ -372,11 +381,11 @@ def _cached_api_key_row(project: ProjectConfig, key_hash: str) -> dict[str, Any]
     return dict(row)
 
 
-def _store_api_key_row(project: ProjectConfig, key_hash: str, row: dict[str, Any]) -> None:
+def _store_api_key_row(project: ProjectConfig, engine: AsyncEngine, key_hash: str, row: dict[str, Any]) -> None:
     ttl = project.security.api_key_cache_ttl_seconds
     if ttl <= 0:
         return
-    cache_key = (project.slug, key_hash)
+    cache_key = _api_key_cache_key(project, engine, key_hash)
     _api_key_auth_cache[cache_key] = (time.monotonic() + ttl, dict(row))
     _api_key_auth_cache.move_to_end(cache_key)
     while len(_api_key_auth_cache) > project.security.api_key_cache_max_entries:
@@ -399,7 +408,7 @@ async def authenticate_request(request: Request, project: ProjectConfig, engine:
         return Principal("bootstrap", f"bootstrap:{project.slug}", set(), {"admin.keys.create", "admin.credentials.delegate_any"})
     if raw_key:
         key_hash = hash_key(raw_key)
-        row = _cached_api_key_row(project, key_hash)
+        row = _cached_api_key_row(project, engine, key_hash)
         if row is None:
             async with engine.connect() as conn:
                 loaded = (
@@ -418,7 +427,7 @@ async def authenticate_request(request: Request, project: ProjectConfig, engine:
                 expires_at = row.get("expires_at")
                 normalized = expires_at if not expires_at or expires_at.tzinfo else expires_at.replace(tzinfo=timezone.utc)
                 if not normalized or normalized > datetime.now(timezone.utc):
-                    _store_api_key_row(project, key_hash, row)
+                    _store_api_key_row(project, engine, key_hash, row)
         if not row or not row["enabled"]:
             raise HTTPException(status_code=401, detail="Invalid API key")
         expires_at = row["expires_at"]

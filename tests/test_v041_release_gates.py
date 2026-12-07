@@ -113,6 +113,7 @@ def test_security_support_schema_cache_bootstrap_delegation_and_key_crud(monkeyp
 
     class Engine:
         def __init__(self):
+            self.sync_engine = self
             self.run_sync_result = []
             self.bootstrap_consumed = None
             self.bootstrap_exists = None
@@ -169,15 +170,15 @@ def test_security_support_schema_cache_bootstrap_delegation_and_key_crud(monkeyp
         }
         # cache helpers: disabled, miss, expiry, eviction, project clear
         disabled = project(api_key_cache_ttl_seconds=0)
-        assert s._cached_api_key_row(disabled, "x") is None
-        s._store_api_key_row(disabled, "x", row)
-        assert s._cached_api_key_row(cfg, "missing") is None
-        s._store_api_key_row(cfg, "a", row)
-        s._store_api_key_row(cfg, "b", row)
-        s._store_api_key_row(cfg, "c", row)
+        assert s._cached_api_key_row(disabled, e, "x") is None
+        s._store_api_key_row(disabled, e, "x", row)
+        assert s._cached_api_key_row(cfg, e, "missing") is None
+        s._store_api_key_row(cfg, e, "a", row)
+        s._store_api_key_row(cfg, e, "b", row)
+        s._store_api_key_row(cfg, e, "c", row)
         assert len(s._api_key_auth_cache) <= 100
-        s._api_key_auth_cache[(cfg.slug, "expired")] = (time.monotonic() - 1, row)
-        assert s._cached_api_key_row(cfg, "expired") is None
+        s._api_key_auth_cache[s._api_key_cache_key(cfg, e, "expired")] = (time.monotonic() - 1, row)
+        assert s._cached_api_key_row(cfg, e, "expired") is None
         s.clear_api_key_auth_cache("p")
 
         e.key_row = row
