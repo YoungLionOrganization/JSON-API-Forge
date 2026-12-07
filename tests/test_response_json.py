@@ -6,7 +6,7 @@ import sys
 import httpx
 import pytest
 
-from json_api_forge import AsyncForgeClient, ForgeClient, ForgeHTTPError
+from json_api_forge import AsyncForgeClient, ForgeClient, ForgeDuplicateJSONMemberError, ForgeHTTPError
 
 
 @pytest.mark.parametrize("content, expected", [(b"null", None), (b" null \n", None), (b"false", False), (b"0", 0), (b'""', "")])
@@ -93,3 +93,43 @@ def test_integer_decoder_policy_failures_keep_http_error_contract(status, asynch
     assert caught.value.request_id == "bounded-integer"
     assert len(str(caught.value)) < 2300
     assert len(events) == 1 and events[0].status_code == status
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("status", [200, 400])
+@pytest.mark.parametrize("content", [b'{"secret":"first","secret":"second"}', b'{"items":[{"x":1,"x":2}]}', b'{"x":1,"\\u0078":2}'])
+def test_duplicate_json_members_are_rejected_without_echoing_keys(content, status, asynchronous):
+    events = []
+    transport = httpx.MockTransport(lambda _: httpx.Response(status, content=content, headers={"X-Request-ID": "duplicate"}))
+
+    async def run():
+        async with AsyncForgeClient("https://forge.test", transport=transport, observer=events.append) as client:
+            await client.request("GET", "operation")
+
+    with pytest.raises(ForgeDuplicateJSONMemberError, match="duplicate JSON object members") as caught:
+        if asynchronous:
+            asyncio.run(run())
+        else:
+            with ForgeClient("https://forge.test", transport=transport, observer=events.append) as client:
+                client.request("GET", "operation")
+    assert caught.value.status_code == status
+    assert caught.value.request_id == "duplicate"
+    assert isinstance(caught.value, ForgeHTTPError)
+    assert "secret" not in str(caught.value)
+    assert len(events) == 1 and events[0].status_code == status
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_repeated_keys_in_separate_objects_are_valid(asynchronous):
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, content=b'{"items":[{"x":1},{"x":2}]}'))
+
+    async def run():
+        async with AsyncForgeClient("https://forge.test", transport=transport) as client:
+            return (await client.request("GET", "operation")).data
+
+    if asynchronous:
+        result = asyncio.run(run())
+    else:
+        with ForgeClient("https://forge.test", transport=transport) as client:
+            result = client.request("GET", "operation").data
+    assert result == {"items": [{"x": 1}, {"x": 2}]}

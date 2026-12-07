@@ -11,6 +11,7 @@ from .enterprise import (
 )
 from .errors import (
     ForgeClusterUnavailable,
+    ForgeDuplicateJSONMemberError,
     ForgeError,
     ForgeHTTPError,
     ForgeIntegrationError,
@@ -30,6 +31,7 @@ __all__ = [
     "ForgeClient",
     "ForgeCluster",
     "ForgeClusterUnavailable",
+    "ForgeDuplicateJSONMemberError",
     "ForgeEndpoint",
     "EditorControlPlaneClient",
     "ForgeError",
