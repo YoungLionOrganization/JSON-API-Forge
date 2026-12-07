@@ -7,3 +7,5 @@ Do not treat the config repository as untrusted code. SQL text, hook paths, egre
 Use one-time bootstrap to mint the first durable credential, then stop using bootstrap. Delegated credentials are constrained so ordinary admins cannot mint broader roles, permissions, tenants, expiration or rate budgets than they hold. A separate explicit high-trust permission is required for unrestricted delegation/impersonation.
 
 Production deployments should use `forge doctor --production`, strong secrets, TLS, trusted proxy CIDRs, narrow allowed hosts/origins, and external network controls around databases and egress.
+
+The process-local API-key cache is scoped to the project slug and security database engine identity, so a newly built runtime cannot reuse cached authorizations from a retired registry even if its project slug is unchanged. Credential creation and revocation still clear cached entries for the project in the current process; cross-worker revocation is a separate concern.

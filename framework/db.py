@@ -144,7 +144,9 @@ def _validate_shared_table_declarations(project: ProjectConfig) -> None:
         previous = declarations.setdefault(key, resource)
         if previous.columns != resource.columns:
             differing = sorted(
-                name for name in previous.columns.keys() | resource.columns.keys() if previous.columns.get(name) != resource.columns.get(name)
+                name
+                for name in previous.columns.keys() | resource.columns.keys()
+                if previous.columns.get(name) != resource.columns.get(name)
             )
             raise RuntimeError(
                 f"Conflicting auto_create declarations for {resource.database}.{resource.table}: "
