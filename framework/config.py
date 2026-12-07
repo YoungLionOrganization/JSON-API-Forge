@@ -774,13 +774,34 @@ def _load_json(path: Path) -> dict[str, Any]:
     return value
 
 
+def _case_collisions(paths: list[Path]) -> set[Path]:
+    groups: dict[str, list[Path]] = {}
+    for path in paths:
+        groups.setdefault(path.name.casefold(), []).append(path)
+    return {path for group in groups.values() if len(group) > 1 for path in group}
+
+
+def _project_candidates(apps_dir: Path) -> list[Path]:
+    return sorted(
+        path
+        for path in apps_dir.iterdir()
+        if path.is_dir()
+        and not path.name.startswith(("_", "."))
+        and path.name.casefold() not in _RESERVED_APP_DIRECTORIES
+    )
+
+
 def _load_project_dir(project_dir: Path, *, dotenv: dict[str, str | None] | None = None, default_name: str | None = None) -> ProjectConfig:
     if project_dir.is_symlink():
         raise RuntimeError("App directories may not be symbolic links")
-    manifest = project_dir / "app.json"
-    if not manifest.exists():
-        manifest = project_dir / "manifest.json"
-    if not manifest.exists():
+    entries = [path for path in project_dir.iterdir() if path.name.casefold() in {"app.json", "manifest.json", "config"}]
+    if _case_collisions(entries):
+        raise RuntimeError("Case-insensitive configuration path collision")
+    if any(path.name != path.name.casefold() for path in entries):
+        raise RuntimeError("Project manifests and config directory must use canonical lowercase names")
+    by_name = {path.name: path for path in entries}
+    manifest = by_name.get("app.json", by_name.get("manifest.json"))
+    if manifest is None:
         raise RuntimeError(f"Project {project_dir.name!r} has no app.json or manifest.json")
 
     raw: dict[str, Any] = _load_json(manifest)
@@ -788,7 +809,11 @@ def _load_project_dir(project_dir: Path, *, dotenv: dict[str, str | None] | None
     if config_dir.is_symlink():
         raise RuntimeError("Configuration directories may not be symbolic links")
     if config_dir.exists():
-        fragments = sorted(config_dir.glob("*.json"))
+        fragments = sorted(path for path in config_dir.iterdir() if path.name.casefold().endswith(".json"))
+        if _case_collisions(fragments):
+            raise RuntimeError("Case-insensitive configuration fragment collision")
+        if any(not fragment.name.endswith(".json") for fragment in fragments):
+            raise RuntimeError("Configuration fragments must use the lowercase .json extension")
         if len(fragments) > 256:
             raise RuntimeError("An app may have at most 256 JSON configuration fragments")
         for fragment in fragments:
@@ -817,12 +842,15 @@ def load_config_resilient(apps_dir: Path) -> tuple[ForgeConfig, dict[str, str]]:
     projects: list[ProjectConfig] = []
     issues: dict[str, str] = {}
     root_dotenv = dotenv_values(apps_dir.resolve().parent / ".env")
-    for directory in sorted(apps_dir.iterdir()):
-        if not directory.is_dir() or directory.name.startswith(("_", ".")) or directory.name.casefold() in _RESERVED_APP_DIRECTORIES:
-            continue
-        if not any((directory / name).exists() for name in ("app.json", "manifest.json")):
+    candidates = _project_candidates(apps_dir)
+    name_conflicts = _case_collisions(candidates)
+    for directory in candidates:
+        if directory in name_conflicts:
+            issues[directory.name] = "ConfigurationPathCollision"
             continue
         try:
+            if not any(child.name.casefold() in {"app.json", "manifest.json"} for child in directory.iterdir()):
+                continue
             project = _load_project_dir(directory, dotenv=root_dotenv)
             if not project.enabled:
                 continue
@@ -850,17 +878,16 @@ def load_config(apps_dir: Path | None = None) -> ForgeConfig:
         raise RuntimeError(f"Apps directory does not exist: {apps_dir}")
     projects: list[ProjectConfig] = []
     root_dotenv = dotenv_values(apps_dir.resolve().parent / ".env")
-    for project_dir in sorted(
-        p
-        for p in apps_dir.iterdir()
-        if p.is_dir() and not p.name.startswith(("_", ".")) and p.name.casefold() not in _RESERVED_APP_DIRECTORIES
-    ):
-        manifest = project_dir / "app.json"
-        fallback = project_dir / "manifest.json"
-        if manifest.exists() or fallback.exists():
-            project = _load_project_dir(project_dir, dotenv=root_dotenv)
-            if project.enabled:
-                projects.append(project)
+    candidates = _project_candidates(apps_dir)
+    conflicts = _case_collisions(candidates)
+    if conflicts:
+        raise RuntimeError("Case-insensitive project directory collision: " + ", ".join(sorted(path.name for path in conflicts)))
+    for project_dir in candidates:
+        if not any(child.name.casefold() in {"app.json", "manifest.json"} for child in project_dir.iterdir()):
+            continue
+        project = _load_project_dir(project_dir, dotenv=root_dotenv)
+        if project.enabled:
+            projects.append(project)
     if not projects:
         raise RuntimeError(f"No enabled projects found below {apps_dir}")
     slugs = [p.slug for p in projects]
