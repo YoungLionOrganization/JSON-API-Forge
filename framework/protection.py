@@ -3,45 +3,75 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import json
+from collections import deque
 from collections.abc import Callable
 from typing import Any
 
 from fastapi import HTTPException
 
+from .observability import observe_concurrency_rejection
+
 
 class ConcurrencyGate:
-    def __init__(self, limit: int, wait_seconds: float, reject_when_saturated: bool = True):
+    def __init__(self, limit: int, wait_seconds: float, reject_when_saturated: bool = True, *, max_pending: int | None = None):
         self.limit = max(1, int(limit))
         self.wait_seconds = max(0.0, float(wait_seconds))
         self.reject = bool(reject_when_saturated)
+        self.max_pending = self.limit if max_pending is None else max(0, int(max_pending))
         self._active = 0
-        self._condition = asyncio.Condition()
+        self._waiters: deque[asyncio.Future[None]] = deque()
 
     @property
     def active(self) -> int:
         return self._active
 
+    @property
+    def pending(self) -> int:
+        return len(self._waiters)
+
+    @staticmethod
+    def _saturated(reason: str) -> HTTPException:
+        observe_concurrency_rejection(reason)
+        return HTTPException(status_code=503, detail="Server is temporarily saturated", headers={"Retry-After": "1"})
+
     async def __aenter__(self):
-        async with self._condition:
-            if self.reject and self._active >= self.limit:
-                raise HTTPException(status_code=503, detail="Server is temporarily saturated", headers={"Retry-After": "1"})
-
-            async def wait_for_slot() -> None:
-                while self._active >= self.limit:
-                    await self._condition.wait()
-
-            if self._active >= self.limit:
-                try:
-                    await asyncio.wait_for(wait_for_slot(), timeout=self.wait_seconds)
-                except asyncio.TimeoutError as exc:
-                    raise HTTPException(status_code=503, detail="Server is temporarily saturated", headers={"Retry-After": "1"}) from exc
+        if self._active < self.limit:
             self._active += 1
+            return self
+        if self.reject:
+            raise self._saturated("active_limit")
+        if self.pending >= self.max_pending:
+            raise self._saturated("queue_full")
+        if self.wait_seconds <= 0:
+            raise self._saturated("queue_timeout")
+
+        waiter = asyncio.get_running_loop().create_future()
+        self._waiters.append(waiter)
+        try:
+            done, _ = await asyncio.wait((waiter,), timeout=self.wait_seconds)
+            # A release may have granted the slot just as the timeout fired.
+            if waiter not in done and not waiter.done():
+                raise self._saturated("queue_timeout")
+        except BaseException:
+            # A granted slot is reserved in _active. Return it even if the
+            # caller was cancelled before it could resume from asyncio.wait.
+            if waiter.done():
+                self._release()
+            else:
+                self._waiters.remove(waiter)
+                waiter.cancel()
+            raise
         return self
 
-    async def __aexit__(self, exc_type, exc, tb):
-        async with self._condition:
+    def _release(self) -> None:
+        if self._waiters:
+            # Transfer the existing active slot directly to the oldest waiter.
+            self._waiters.popleft().set_result(None)
+        else:
             self._active = max(0, self._active - 1)
-            self._condition.notify(1)
+
+    async def __aexit__(self, exc_type, exc, tb):
+        self._release()
 
 
 class RequestExecutionTimeoutMiddleware:

@@ -7,3 +7,5 @@ Forwarded IP/protocol headers are ignored unless the immediate peer is inside a 
 The ASGI body limiter counts received chunks and does not trust `Content-Length` alone. A misleading or absent length therefore cannot bypass the configured body limit.
 
 In-memory concurrency/rate-limit state is worker-local; use Redis for distributed rate limiting. A bounded overflow policy prevents high-cardinality identities from forcing unbounded in-memory bucket growth.
+
+When `reject_when_saturated` is false, the pending concurrency queue is bounded to `max_concurrent_requests` per project runtime, in addition to the active limit. Excess arrivals receive 503 with Retry-After; queued callers receive slots in FIFO order and remain subject to `max_queue_wait_seconds`. Cancellation and timeout return any reserved slot. The low-cardinality `json_api_forge_concurrency_rejections_total` metric distinguishes `active_limit`, `queue_full` and `queue_timeout`.
