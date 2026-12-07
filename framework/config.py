@@ -758,20 +758,64 @@ class ForgeConfig(ForgeModel):
     projects: list[ProjectConfig]
 
 
-def _load_json(path: Path) -> dict[str, Any]:
+_CONFIG_FILE_MAX_BYTES = 2 * 1024 * 1024
+_CONFIG_PROJECT_MAX_BYTES = 16 * 1024 * 1024
+_CONFIG_MAX_DEPTH = 64
+_CONFIG_MAX_FRAGMENTS = 256
+
+
+def _read_config_json(path: Path, remaining: int) -> bytes:
+    if path.is_symlink() or not path.is_file():
+        raise RuntimeError("Configuration must be a regular non-link JSON file")
+    limit = min(_CONFIG_FILE_MAX_BYTES, remaining)
+    with path.open("rb") as stream:
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        if remaining < _CONFIG_FILE_MAX_BYTES:
+            raise RuntimeError("Aggregate project configuration byte budget exceeded")
+        raise RuntimeError("Configuration JSON exceeds 2 MiB")
+    return data
+
+
+def _check_json_depth(data: bytes) -> None:
+    # Scan before decoding/parsing. Brackets within quoted strings, including
+    # escaped quotes and backslashes, do not contribute to container depth.
+    depth = 0
+    in_string = False
+    escaped = False
+    for byte in data:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif byte == 92:
+                escaped = True
+            elif byte == 34:
+                in_string = False
+        elif byte == 34:
+            in_string = True
+        elif byte in (91, 123):
+            depth += 1
+            if depth > _CONFIG_MAX_DEPTH:
+                raise RuntimeError("Configuration JSON nesting depth exceeded")
+        elif byte in (93, 125):
+            depth = max(0, depth - 1)
+
+
+def _parse_config_json(path: Path, data: bytes) -> dict[str, Any]:
+    _check_json_depth(data)
     try:
-        if path.is_symlink() or not path.is_file():
-            raise RuntimeError("Configuration must be a regular non-link JSON file")
-        with path.open("rb") as stream:
-            data = stream.read(2 * 1024 * 1024 + 1)
-        if len(data) > 2 * 1024 * 1024:
-            raise RuntimeError("Configuration JSON exceeds 2 MiB")
         value = json.loads(data.decode("utf-8"))
     except json.JSONDecodeError as exc:
-        raise RuntimeError(f"Invalid JSON in {path}: {exc}") from exc
+        raise RuntimeError(f"Invalid JSON in {path}: line {exc.lineno}, column {exc.colno}") from exc
+    except ValueError as exc:
+        raise RuntimeError(f"Invalid JSON in {path}: invalid encoding or numeric value") from exc
     if not isinstance(value, dict):
         raise RuntimeError(f"Invalid JSON in {path}: the document root must be an object")
     return value
+
+
+def _load_json(path: Path) -> dict[str, Any]:
+    return _parse_config_json(path, _read_config_json(path, _CONFIG_FILE_MAX_BYTES))
 
 
 def _load_project_dir(project_dir: Path, *, dotenv: dict[str, str | None] | None = None, default_name: str | None = None) -> ProjectConfig:
@@ -783,16 +827,23 @@ def _load_project_dir(project_dir: Path, *, dotenv: dict[str, str | None] | None
     if not manifest.exists():
         raise RuntimeError(f"Project {project_dir.name!r} has no app.json or manifest.json")
 
-    raw: dict[str, Any] = _load_json(manifest)
     config_dir = project_dir / "config"
     if config_dir.is_symlink():
         raise RuntimeError("Configuration directories may not be symbolic links")
-    if config_dir.exists():
-        fragments = sorted(config_dir.glob("*.json"))
-        if len(fragments) > 256:
-            raise RuntimeError("An app may have at most 256 JSON configuration fragments")
-        for fragment in fragments:
-            raw = _deep_merge(raw, _load_json(fragment))
+    fragments = sorted(config_dir.glob("*.json")) if config_dir.exists() else []
+    if len(fragments) > _CONFIG_MAX_FRAGMENTS:
+        raise RuntimeError("An app may have at most 256 JSON configuration fragments")
+
+    # Enforce the total input budget before parsing or merging any documents.
+    remaining = _CONFIG_PROJECT_MAX_BYTES
+    documents = []
+    for path in [manifest, *fragments]:
+        data = _read_config_json(path, remaining)
+        remaining -= len(data)
+        documents.append((path, data))
+    raw: dict[str, Any] = {}
+    for path, data in documents:
+        raw = _deep_merge(raw, _parse_config_json(path, data))
 
     raw.pop("$schema", None)
     raw.setdefault("slug", (default_name or project_dir.name).lower())
