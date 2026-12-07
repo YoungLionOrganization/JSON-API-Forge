@@ -59,8 +59,8 @@ def _project(**security):
             "roles": {
                 "reader": {"permissions": ["notes.read"]},
                 "editor": {"permissions": ["notes.write"], "inherits": ["reader"]},
-                "loop-a": {"permissions": ["a"], "inherits": ["loop-b"]},
-                "loop-b": {"permissions": ["b"], "inherits": ["loop-a"]},
+                "chain-a": {"permissions": ["a"], "inherits": ["chain-b"]},
+                "chain-b": {"permissions": ["b"]},
             },
         }
     )
@@ -78,7 +78,7 @@ def test_security_claims_permissions_roles_local_jwt(monkeypatch):
     assert has_permission(p, "notes.write") and has_permission(p, None)
     project = _project()
     assert _expand_role_permissions(project, {"editor"}) == {"notes.read", "notes.write"}
-    assert _expand_role_permissions(project, {"loop-a"}) == {"a", "b"}
+    assert _expand_role_permissions(project, {"chain-a"}) == {"a", "b"}
     monkeypatch.setattr(settings, "jwt_secret", "S" * 64)
     token = issue_jwt("user-1", "p", ["editor"], ["direct"], 5, "tenant-1")
 

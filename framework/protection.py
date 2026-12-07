@@ -3,45 +3,75 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import json
+from collections import deque
 from collections.abc import Callable
 from typing import Any
 
 from fastapi import HTTPException
 
+from .observability import observe_concurrency_rejection
+
 
 class ConcurrencyGate:
-    def __init__(self, limit: int, wait_seconds: float, reject_when_saturated: bool = True):
+    def __init__(self, limit: int, wait_seconds: float, reject_when_saturated: bool = True, *, max_pending: int | None = None):
         self.limit = max(1, int(limit))
         self.wait_seconds = max(0.0, float(wait_seconds))
         self.reject = bool(reject_when_saturated)
+        self.max_pending = self.limit if max_pending is None else max(0, int(max_pending))
         self._active = 0
-        self._condition = asyncio.Condition()
+        self._waiters: deque[asyncio.Future[None]] = deque()
 
     @property
     def active(self) -> int:
         return self._active
 
+    @property
+    def pending(self) -> int:
+        return len(self._waiters)
+
+    @staticmethod
+    def _saturated(reason: str) -> HTTPException:
+        observe_concurrency_rejection(reason)
+        return HTTPException(status_code=503, detail="Server is temporarily saturated", headers={"Retry-After": "1"})
+
     async def __aenter__(self):
-        async with self._condition:
-            if self.reject and self._active >= self.limit:
-                raise HTTPException(status_code=503, detail="Server is temporarily saturated", headers={"Retry-After": "1"})
-
-            async def wait_for_slot() -> None:
-                while self._active >= self.limit:
-                    await self._condition.wait()
-
-            if self._active >= self.limit:
-                try:
-                    await asyncio.wait_for(wait_for_slot(), timeout=self.wait_seconds)
-                except asyncio.TimeoutError as exc:
-                    raise HTTPException(status_code=503, detail="Server is temporarily saturated", headers={"Retry-After": "1"}) from exc
+        if self._active < self.limit:
             self._active += 1
+            return self
+        if self.reject:
+            raise self._saturated("active_limit")
+        if self.pending >= self.max_pending:
+            raise self._saturated("queue_full")
+        if self.wait_seconds <= 0:
+            raise self._saturated("queue_timeout")
+
+        waiter = asyncio.get_running_loop().create_future()
+        self._waiters.append(waiter)
+        try:
+            done, _ = await asyncio.wait((waiter,), timeout=self.wait_seconds)
+            # A release may have granted the slot just as the timeout fired.
+            if waiter not in done and not waiter.done():
+                raise self._saturated("queue_timeout")
+        except BaseException:
+            # A granted slot is reserved in _active. Return it even if the
+            # caller was cancelled before it could resume from asyncio.wait.
+            if waiter.done():
+                self._release()
+            else:
+                self._waiters.remove(waiter)
+                waiter.cancel()
+            raise
         return self
 
-    async def __aexit__(self, exc_type, exc, tb):
-        async with self._condition:
+    def _release(self) -> None:
+        if self._waiters:
+            # Transfer the existing active slot directly to the oldest waiter.
+            self._waiters.popleft().set_result(None)
+        else:
             self._active = max(0, self._active - 1)
-            self._condition.notify(1)
+
+    async def __aexit__(self, exc_type, exc, tb):
+        self._release()
 
 
 class RequestExecutionTimeoutMiddleware:
@@ -210,20 +240,32 @@ class RequestBodyLimitMiddleware:
         if scope.get("type") != "http":
             await self.app(scope, receive, send)
             return
+        # Preserve repeated header fields instead of silently collapsing them.
+        lengths = [v for k, v in scope.get("headers", []) if k.lower() == b"content-length"]
+        encodings = [v for k, v in scope.get("headers", []) if k.lower() == b"transfer-encoding"]
+        if len(lengths) > 1 or (lengths and encodings):
+            await self._bad_length(send)
+            return
+        if encodings and (
+            len(encodings) != 1 or encodings[0].strip(b" \t").lower() != b"chunked" or scope.get("http_version") in {"1.0", "2", "3"}
+        ):
+            await self._bad_length(send)
+            return
+        declared_length = None
+        if lengths:
+            value = lengths[0].strip(b" \t")
+            # A finite digit budget avoids expensive conversion of untrusted headers.
+            if not value.isdigit() or len(value) > 19:
+                await self._bad_length(send)
+                return
+            declared_length = int(value)
         limit = self.limit_for_path(scope.get("path", ""))
         if not limit:
             await self.app(scope, receive, send)
             return
-        headers = {k.lower(): v for k, v in scope.get("headers", [])}
-        raw_length = headers.get(b"content-length")
-        if raw_length is not None:
-            try:
-                if int(raw_length) > limit:
-                    await self._reject(send, limit)
-                    return
-            except ValueError:
-                await self._bad_length(send)
-                return
+        if declared_length is not None and declared_length > limit:
+            await self._reject(send, limit)
+            return
         total = 0
         exceeded = False
         response_started = False

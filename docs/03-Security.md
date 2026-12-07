@@ -8,4 +8,6 @@ Use one-time bootstrap to mint the first durable credential, then stop using boo
 
 Production deployments should use `forge doctor --production`, strong secrets, TLS, trusted proxy CIDRs, narrow allowed hosts/origins, and external network controls around databases and egress.
 
+Role inheritance is validated when the merged project configuration is loaded. Every inherited role must be defined in that project; self-references and cycles fail validation with the dependency path. Shared-parent (diamond) inheritance is supported, and valid deep role graphs are traversed without recursion. Unknown roles supplied by a principal grant no permissions.
+
 The process-local API-key cache is scoped to the project slug and security database engine identity, so a newly built runtime cannot reuse cached authorizations from a retired registry even if its project slug is unchanged. Credential creation and revocation still clear cached entries for the project in the current process; cross-worker revocation is a separate concern.

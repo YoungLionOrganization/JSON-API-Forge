@@ -721,6 +721,33 @@ class ProjectConfig(ForgeModel):
     project_dir: str = Field(default="", exclude=True)
 
     @model_validator(mode="after")
+    def validate_role_inheritance(self):
+        # Iterative depth-first traversal: distinguish an active path from a
+        # completed role, so shared parents are valid and deep graphs are safe.
+        completed = set()
+        for root in self.roles:
+            if root in completed:
+                continue
+            active = {root}
+            stack = [(root, iter(self.roles[root].inherits))]
+            while stack:
+                role, parents = stack[-1]
+                parent = next(parents, None)
+                if parent is None:
+                    stack.pop()
+                    active.remove(role)
+                    completed.add(role)
+                    continue
+                if parent not in self.roles or parent in active:
+                    chain = " -> ".join(repr(name) for name in [*(item[0] for item in stack), parent])
+                    reason = "unknown inherited role" if parent not in self.roles else "role inheritance cycle"
+                    raise ValueError(f"{reason}: {chain}")
+                if parent not in completed:
+                    active.add(parent)
+                    stack.append((parent, iter(self.roles[parent].inherits)))
+        return self
+
+    @model_validator(mode="after")
     def finalize_prefix(self):
         if not _SLUG_PATTERN.fullmatch(self.slug):
             raise ValueError("slug must be 1-64 lowercase letters, digits or internal hyphens")
@@ -758,41 +785,115 @@ class ForgeConfig(ForgeModel):
     projects: list[ProjectConfig]
 
 
-def _load_json(path: Path) -> dict[str, Any]:
+_CONFIG_FILE_MAX_BYTES = 2 * 1024 * 1024
+_CONFIG_PROJECT_MAX_BYTES = 16 * 1024 * 1024
+_CONFIG_MAX_DEPTH = 64
+_CONFIG_MAX_FRAGMENTS = 256
+
+
+def _read_config_json(path: Path, remaining: int) -> bytes:
+    if path.is_symlink() or not path.is_file():
+        raise RuntimeError("Configuration must be a regular non-link JSON file")
+    limit = min(_CONFIG_FILE_MAX_BYTES, remaining)
+    with path.open("rb") as stream:
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        if remaining < _CONFIG_FILE_MAX_BYTES:
+            raise RuntimeError("Aggregate project configuration byte budget exceeded")
+        raise RuntimeError("Configuration JSON exceeds 2 MiB")
+    return data
+
+
+def _check_json_depth(data: bytes) -> None:
+    # Scan before decoding/parsing. Brackets within quoted strings, including
+    # escaped quotes and backslashes, do not contribute to container depth.
+    depth = 0
+    in_string = False
+    escaped = False
+    for byte in data:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif byte == 92:
+                escaped = True
+            elif byte == 34:
+                in_string = False
+        elif byte == 34:
+            in_string = True
+        elif byte in (91, 123):
+            depth += 1
+            if depth > _CONFIG_MAX_DEPTH:
+                raise RuntimeError("Configuration JSON nesting depth exceeded")
+        elif byte in (93, 125):
+            depth = max(0, depth - 1)
+
+
+def _parse_config_json(path: Path, data: bytes) -> dict[str, Any]:
+    _check_json_depth(data)
     try:
-        if path.is_symlink() or not path.is_file():
-            raise RuntimeError("Configuration must be a regular non-link JSON file")
-        with path.open("rb") as stream:
-            data = stream.read(2 * 1024 * 1024 + 1)
-        if len(data) > 2 * 1024 * 1024:
-            raise RuntimeError("Configuration JSON exceeds 2 MiB")
         value = json.loads(data.decode("utf-8"))
     except json.JSONDecodeError as exc:
-        raise RuntimeError(f"Invalid JSON in {path}: {exc}") from exc
+        raise RuntimeError(f"Invalid JSON in {path}: line {exc.lineno}, column {exc.colno}") from exc
+    except ValueError as exc:
+        raise RuntimeError(f"Invalid JSON in {path}: invalid encoding or numeric value") from exc
     if not isinstance(value, dict):
         raise RuntimeError(f"Invalid JSON in {path}: the document root must be an object")
     return value
 
 
+def _load_json(path: Path) -> dict[str, Any]:
+    return _parse_config_json(path, _read_config_json(path, _CONFIG_FILE_MAX_BYTES))
+
+
+def _case_collisions(paths: list[Path]) -> set[Path]:
+    groups: dict[str, list[Path]] = {}
+    for path in paths:
+        groups.setdefault(path.name.casefold(), []).append(path)
+    return {path for group in groups.values() if len(group) > 1 for path in group}
+
+
+def _project_candidates(apps_dir: Path) -> list[Path]:
+    return sorted(
+        path
+        for path in apps_dir.iterdir()
+        if path.is_dir() and not path.name.startswith(("_", ".")) and path.name.casefold() not in _RESERVED_APP_DIRECTORIES
+    )
+
+
 def _load_project_dir(project_dir: Path, *, dotenv: dict[str, str | None] | None = None, default_name: str | None = None) -> ProjectConfig:
     if project_dir.is_symlink():
         raise RuntimeError("App directories may not be symbolic links")
-    manifest = project_dir / "app.json"
-    if not manifest.exists():
-        manifest = project_dir / "manifest.json"
-    if not manifest.exists():
+    entries = [path for path in project_dir.iterdir() if path.name.casefold() in {"app.json", "manifest.json", "config"}]
+    if _case_collisions(entries):
+        raise RuntimeError("Case-insensitive configuration path collision")
+    if any(path.name != path.name.casefold() for path in entries):
+        raise RuntimeError("Project manifests and config directory must use canonical lowercase names")
+    by_name = {path.name: path for path in entries}
+    manifest = by_name.get("app.json", by_name.get("manifest.json"))
+    if manifest is None:
         raise RuntimeError(f"Project {project_dir.name!r} has no app.json or manifest.json")
 
-    raw: dict[str, Any] = _load_json(manifest)
     config_dir = project_dir / "config"
     if config_dir.is_symlink():
         raise RuntimeError("Configuration directories may not be symbolic links")
-    if config_dir.exists():
-        fragments = sorted(config_dir.glob("*.json"))
-        if len(fragments) > 256:
-            raise RuntimeError("An app may have at most 256 JSON configuration fragments")
-        for fragment in fragments:
-            raw = _deep_merge(raw, _load_json(fragment))
+    fragments = sorted(path for path in config_dir.iterdir() if path.name.casefold().endswith(".json")) if config_dir.exists() else []
+    if _case_collisions(fragments):
+        raise RuntimeError("Case-insensitive configuration fragment collision")
+    if any(not fragment.name.endswith(".json") for fragment in fragments):
+        raise RuntimeError("Configuration fragments must use the lowercase .json extension")
+    if len(fragments) > _CONFIG_MAX_FRAGMENTS:
+        raise RuntimeError("An app may have at most 256 JSON configuration fragments")
+
+    # Enforce the total input budget before parsing or merging any documents.
+    remaining = _CONFIG_PROJECT_MAX_BYTES
+    documents = []
+    for path in [manifest, *fragments]:
+        data = _read_config_json(path, remaining)
+        remaining -= len(data)
+        documents.append((path, data))
+    raw: dict[str, Any] = {}
+    for path, data in documents:
+        raw = _deep_merge(raw, _parse_config_json(path, data))
 
     raw.pop("$schema", None)
     raw.setdefault("slug", (default_name or project_dir.name).lower())
@@ -817,12 +918,15 @@ def load_config_resilient(apps_dir: Path) -> tuple[ForgeConfig, dict[str, str]]:
     projects: list[ProjectConfig] = []
     issues: dict[str, str] = {}
     root_dotenv = dotenv_values(apps_dir.resolve().parent / ".env")
-    for directory in sorted(apps_dir.iterdir()):
-        if not directory.is_dir() or directory.name.startswith(("_", ".")) or directory.name.casefold() in _RESERVED_APP_DIRECTORIES:
-            continue
-        if not any((directory / name).exists() for name in ("app.json", "manifest.json")):
+    candidates = _project_candidates(apps_dir)
+    name_conflicts = _case_collisions(candidates)
+    for directory in candidates:
+        if directory in name_conflicts:
+            issues[directory.name] = "ConfigurationPathCollision"
             continue
         try:
+            if not any(child.name.casefold() in {"app.json", "manifest.json"} for child in directory.iterdir()):
+                continue
             project = _load_project_dir(directory, dotenv=root_dotenv)
             if not project.enabled:
                 continue
@@ -850,17 +954,16 @@ def load_config(apps_dir: Path | None = None) -> ForgeConfig:
         raise RuntimeError(f"Apps directory does not exist: {apps_dir}")
     projects: list[ProjectConfig] = []
     root_dotenv = dotenv_values(apps_dir.resolve().parent / ".env")
-    for project_dir in sorted(
-        p
-        for p in apps_dir.iterdir()
-        if p.is_dir() and not p.name.startswith(("_", ".")) and p.name.casefold() not in _RESERVED_APP_DIRECTORIES
-    ):
-        manifest = project_dir / "app.json"
-        fallback = project_dir / "manifest.json"
-        if manifest.exists() or fallback.exists():
-            project = _load_project_dir(project_dir, dotenv=root_dotenv)
-            if project.enabled:
-                projects.append(project)
+    candidates = _project_candidates(apps_dir)
+    conflicts = _case_collisions(candidates)
+    if conflicts:
+        raise RuntimeError("Case-insensitive project directory collision: " + ", ".join(sorted(path.name for path in conflicts)))
+    for project_dir in candidates:
+        if not any(child.name.casefold() in {"app.json", "manifest.json"} for child in project_dir.iterdir()):
+            continue
+        project = _load_project_dir(project_dir, dotenv=root_dotenv)
+        if project.enabled:
+            projects.append(project)
     if not projects:
         raise RuntimeError(f"No enabled projects found below {apps_dir}")
     slugs = [p.slug for p in projects]

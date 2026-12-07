@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from functools import partial
@@ -130,6 +131,21 @@ def validate_resource_contract(resource: ResourceConfig, table: Table) -> None:
         raise RuntimeError(f"Resource {resource.path!r} default_limit may not exceed max_limit")
 
 
+_ROLLBACK_DISPOSE_TIMEOUT = 10.0
+
+
+async def _rollback_registry(engines: dict[str, AsyncEngine]) -> None:
+    async def dispose_engine(engine: AsyncEngine) -> None:
+        try:
+            await asyncio.wait_for(engine.dispose(), timeout=_ROLLBACK_DISPOSE_TIMEOUT)
+        except (Exception, asyncio.CancelledError):
+            log.exception("Failed to dispose database engine during registry rollback")
+
+    # Independent engines are disposed concurrently, so one slow engine does
+    # not consume the cleanup budget of every other database.
+    await asyncio.gather(*(dispose_engine(engine) for engine in engines.values()))
+
+
 async def build_registry(project: ProjectConfig) -> DatabaseRegistry:
     engines = {}
     metadata_map = {}
@@ -167,10 +183,16 @@ async def build_registry(project: ProjectConfig) -> DatabaseRegistry:
             validate_resource_contract(resource, table)
             tables[(resource.database, resource.table)] = table
         return DatabaseRegistry(engines=engines, metadata=metadata_map, tables=tables)
-    except Exception:
-        for engine in engines.values():
+    except (Exception, asyncio.CancelledError):
+        cleanup = asyncio.create_task(_rollback_registry(engines))
+        cancelled_during_cleanup = False
+        # A second cancellation must not abandon disposal of owned engines.
+        while not cleanup.done():
             try:
-                await engine.dispose()
-            except Exception:
-                log.exception("Failed to dispose database engine during registry rollback")
+                await asyncio.shield(cleanup)
+            except asyncio.CancelledError:
+                cancelled_during_cleanup = True
+        cleanup.result()
+        if cancelled_during_cleanup:
+            raise asyncio.CancelledError from None
         raise
