@@ -16,7 +16,7 @@ from urllib.parse import quote, unquote, urlsplit
 import httpx
 
 from ._io import run_io, wait_owned
-from .errors import ForgeHTTPError, ForgeResponseTooLarge, ForgeTransportError, safe_error_text
+from .errors import ForgeDuplicateJSONMemberError, ForgeHTTPError, ForgeResponseTooLarge, ForgeTransportError, safe_error_text
 from .models import ForgeResponse, JsonObject, RequestAttempt
 from .options import RetryPolicy
 from .pagination import Pagination, batch_payload
@@ -162,11 +162,33 @@ def _finite_json_float(value: str) -> float:
     return result
 
 
+class _DuplicateJSONMember(ValueError):
+    pass
+
+
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise _DuplicateJSONMember("Duplicate JSON object member")
+        result[key] = value
+    return result
+
+
 def _decode_response(response: httpx.Response, content: bytes, *, expect_json: bool) -> ForgeResponse[Any]:
     detail: Any
     valid_json = True
+    duplicate_member = False
     try:
-        decoded = json.loads(content, parse_constant=_reject_json_constant, parse_float=_finite_json_float) if content else None
+        decoded = (
+            json.loads(content, parse_constant=_reject_json_constant, parse_float=_finite_json_float, object_pairs_hook=_unique_json_object)
+            if content
+            else None
+        )
+    except _DuplicateJSONMember:
+        decoded = None
+        valid_json = False
+        duplicate_member = True
     except (ValueError, RecursionError):
         # ValueError also covers the interpreter's bounded integer conversion,
         # UnicodeDecodeError and JSONDecodeError; keep these HTTP failures observable.
@@ -176,6 +198,13 @@ def _decode_response(response: httpx.Response, content: bytes, *, expect_json: b
         raise ForgeHTTPError(
             response.status_code,
             "Redirects are disabled to keep credentials on the configured origin",
+            response.headers.get("X-Request-ID"),
+            response.headers.get("Retry-After"),
+        )
+    if duplicate_member and (expect_json or response.is_error):
+        raise ForgeDuplicateJSONMemberError(
+            response.status_code,
+            "Server returned duplicate JSON object members",
             response.headers.get("X-Request-ID"),
             response.headers.get("Retry-After"),
         )

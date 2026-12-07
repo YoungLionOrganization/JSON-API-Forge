@@ -55,3 +55,7 @@ class ForgeHTTPError(ForgeError):
     def __str__(self) -> str:
         suffix = f" request_id={safe_error_text(self.request_id)[:128]}" if self.request_id else ""
         return f"JSON API Forge returned HTTP {self.status_code}: {safe_error_text(self.detail)}{suffix}"
+
+
+class ForgeDuplicateJSONMemberError(ForgeHTTPError):
+    """The response contained ambiguous duplicate JSON object members."""
