@@ -130,7 +130,30 @@ def validate_resource_contract(resource: ResourceConfig, table: Table) -> None:
         raise RuntimeError(f"Resource {resource.path!r} default_limit may not exceed max_limit")
 
 
+def _validate_shared_table_declarations(project: ProjectConfig) -> None:
+    declarations: dict[tuple[str, str], ResourceConfig] = {}
+    for resource in project.resources:
+        if not resource.enabled or not resource.auto_create:
+            continue
+        database = project.databases.get(resource.database)
+        if database is None or database.support_schema_mode != "create":
+            continue
+        if not resource.columns:
+            raise RuntimeError(f"Resource {resource.path!r} uses auto_create but has no columns")
+        key = (resource.database, resource.table)
+        previous = declarations.setdefault(key, resource)
+        if previous.columns != resource.columns:
+            differing = sorted(
+                name for name in previous.columns.keys() | resource.columns.keys() if previous.columns.get(name) != resource.columns.get(name)
+            )
+            raise RuntimeError(
+                f"Conflicting auto_create declarations for {resource.database}.{resource.table}: "
+                f"resources {previous.path!r} and {resource.path!r}; differing columns: {differing}"
+            )
+
+
 async def build_registry(project: ProjectConfig) -> DatabaseRegistry:
+    _validate_shared_table_declarations(project)
     engines = {}
     metadata_map = {}
     tables = {}
