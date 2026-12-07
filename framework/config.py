@@ -785,9 +785,7 @@ def _project_candidates(apps_dir: Path) -> list[Path]:
     return sorted(
         path
         for path in apps_dir.iterdir()
-        if path.is_dir()
-        and not path.name.startswith(("_", "."))
-        and path.name.casefold() not in _RESERVED_APP_DIRECTORIES
+        if path.is_dir() and not path.name.startswith(("_", ".")) and path.name.casefold() not in _RESERVED_APP_DIRECTORIES
     )
 
 
