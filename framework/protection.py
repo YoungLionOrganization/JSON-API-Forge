@@ -210,20 +210,34 @@ class RequestBodyLimitMiddleware:
         if scope.get("type") != "http":
             await self.app(scope, receive, send)
             return
+        # Preserve repeated header fields instead of silently collapsing them.
+        lengths = [v for k, v in scope.get("headers", []) if k.lower() == b"content-length"]
+        encodings = [v for k, v in scope.get("headers", []) if k.lower() == b"transfer-encoding"]
+        if len(lengths) > 1 or (lengths and encodings):
+            await self._bad_length(send)
+            return
+        if encodings and (
+            len(encodings) != 1
+            or encodings[0].strip(b" \t").lower() != b"chunked"
+            or scope.get("http_version") in {"1.0", "2", "3"}
+        ):
+            await self._bad_length(send)
+            return
+        declared_length = None
+        if lengths:
+            value = lengths[0].strip(b" \t")
+            # A finite digit budget avoids expensive conversion of untrusted headers.
+            if not value.isdigit() or len(value) > 19:
+                await self._bad_length(send)
+                return
+            declared_length = int(value)
         limit = self.limit_for_path(scope.get("path", ""))
         if not limit:
             await self.app(scope, receive, send)
             return
-        headers = {k.lower(): v for k, v in scope.get("headers", [])}
-        raw_length = headers.get(b"content-length")
-        if raw_length is not None:
-            try:
-                if int(raw_length) > limit:
-                    await self._reject(send, limit)
-                    return
-            except ValueError:
-                await self._bad_length(send)
-                return
+        if declared_length is not None and declared_length > limit:
+            await self._reject(send, limit)
+            return
         total = 0
         exceeded = False
         response_started = False
