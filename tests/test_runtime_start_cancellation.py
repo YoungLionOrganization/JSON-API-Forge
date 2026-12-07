@@ -9,9 +9,7 @@ from framework.config import ForgeConfig, ProjectConfig
 
 
 def project(slug):
-    return ProjectConfig.model_validate(
-        {"slug": slug, "name": slug, "databases": {"primary": {"url": "sqlite+aiosqlite:///:memory:"}}}
-    )
+    return ProjectConfig.model_validate({"slug": slug, "name": slug, "databases": {"primary": {"url": "sqlite+aiosqlite:///:memory:"}}})
 
 
 @pytest.mark.parametrize("boundary", ["sql", "mongo"])
