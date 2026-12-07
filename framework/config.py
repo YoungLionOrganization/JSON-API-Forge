@@ -721,6 +721,33 @@ class ProjectConfig(ForgeModel):
     project_dir: str = Field(default="", exclude=True)
 
     @model_validator(mode="after")
+    def validate_role_inheritance(self):
+        # Iterative depth-first traversal: distinguish an active path from a
+        # completed role, so shared parents are valid and deep graphs are safe.
+        completed = set()
+        for root in self.roles:
+            if root in completed:
+                continue
+            active = {root}
+            stack = [(root, iter(self.roles[root].inherits))]
+            while stack:
+                role, parents = stack[-1]
+                parent = next(parents, None)
+                if parent is None:
+                    stack.pop()
+                    active.remove(role)
+                    completed.add(role)
+                    continue
+                if parent not in self.roles or parent in active:
+                    chain = " -> ".join(repr(name) for name in [*(item[0] for item in stack), parent])
+                    reason = "unknown inherited role" if parent not in self.roles else "role inheritance cycle"
+                    raise ValueError(f"{reason}: {chain}")
+                if parent not in completed:
+                    active.add(parent)
+                    stack.append((parent, iter(self.roles[parent].inherits)))
+        return self
+
+    @model_validator(mode="after")
     def finalize_prefix(self):
         if not _SLUG_PATTERN.fullmatch(self.slug):
             raise ValueError("slug must be 1-64 lowercase letters, digits or internal hyphens")
