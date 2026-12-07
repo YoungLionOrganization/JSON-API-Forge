@@ -7,3 +7,5 @@ GitHub CI targets Python 3.10–3.14. The live integration job runs PostgreSQL 1
 v0.4.1 adds `scripts/check_manifest.py`: every tracked release file (except the manifest itself) must be represented in `MANIFEST.sha256`, every manifest path must exist, and every hash must match. This specifically prevents a repeat of the v0.4.0 legacy-files-vs-manifest drift.
 
 Tests should include success, denial, malformed input, rollback, retry, concurrency, cleanup and resource-limit behavior—not only happy paths.
+
+Runtime startup cancellation drains the partially initialized project and releases previously acquired runtime leases, retaining unrelated owners of borrowed runtimes. Asynchronous cleanup is shielded from repeated caller cancellation and continues after an individual service cleanup failure. SQL and Mongo builders own their resources until returning a registry; SQL partial-engine rollback is independently covered by the registry cancellation tests.

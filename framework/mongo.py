@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -8,6 +9,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from .config import MongoResourceConfig, ProjectConfig
+from .io_tasks import finish_io
 from .security import has_permission
 from .validation import validate_json_schema
 
@@ -26,7 +28,7 @@ class MongoRegistry:
                 result = client.close()
                 if hasattr(result, "__await__"):
                     await result
-            except Exception as exc:
+            except (Exception, asyncio.CancelledError) as exc:
                 errors.append(exc)
         if errors:
             raise RuntimeError(f"Failed to close {len(errors)} Mongo client(s)") from errors[0]
@@ -60,14 +62,11 @@ async def build_mongo_registry(project: ProjectConfig) -> MongoRegistry | None:
             if resource.owner_actions and not resource.owner_field:
                 raise RuntimeError(f"Mongo resource {resource.path!r} defines owner_actions without owner_field")
         return MongoRegistry(clients, databases)
-    except Exception:
-        for client in clients.values():
-            try:
-                result = client.close()
-                if hasattr(result, "__await__"):
-                    await result
-            except Exception:
-                log.exception("Failed to close Mongo client during registry rollback")
+    except (Exception, asyncio.CancelledError):
+        try:
+            await finish_io(MongoRegistry(clients, databases).dispose())
+        except Exception:
+            log.exception("Failed to close Mongo clients during registry rollback")
         raise
 
 
