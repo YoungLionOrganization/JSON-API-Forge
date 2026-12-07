@@ -217,9 +217,7 @@ class RequestBodyLimitMiddleware:
             await self._bad_length(send)
             return
         if encodings and (
-            len(encodings) != 1
-            or encodings[0].strip(b" \t").lower() != b"chunked"
-            or scope.get("http_version") in {"1.0", "2", "3"}
+            len(encodings) != 1 or encodings[0].strip(b" \t").lower() != b"chunked" or scope.get("http_version") in {"1.0", "2", "3"}
         ):
             await self._bad_length(send)
             return
