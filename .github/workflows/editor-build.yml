@@ -164,6 +164,7 @@ jobs:
           for helper in editor/packaging/qtifw/*.sh; do bash -n "$helper"; done
           python -m unittest discover -s editor/tests -p "test_*.py" -v
           python scripts/check_manifest.py
+          python editor/tests/sync_roadmap_refs.py --check
           git diff --check
 
   build:
