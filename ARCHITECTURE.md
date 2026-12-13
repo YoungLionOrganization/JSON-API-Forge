@@ -1144,6 +1144,10 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Default max bulk inputs 10000 documented, active workers and queued futures separately capped; do not materialize arbitrary infinite input.
 
+**Verification evidence:** 15.1, 15.3 and partial 15.7, c003b8edc8898f010648394201cecce17f5b37b3 versus this enterprise.py change. Debian 13 x86_64, AMD EPYC 7763, CPython 3.13.5, HTTPX 0.29.0. `pytest -q --cov=json_api_forge --cov-report=json` passed 295, skipped 4. tests/test_bulk_window.py holds item zero until item four, checks 10,000 ordered results including one failed row at width four, and prevents a queued write after a cancelled item. The baseline started that write.
+
+A separate single-process run per variant used 100,000 items, max_items=100000 and width four. Sync mocked request returned each row index. Async operations waited on one event until the first task started, then returned a constant. All indices and results matched. Linux getrusage(RUSAGE_SELF).ru_maxrss fell from 236820 to 69588 KiB sync and 189656 to 38396 KiB async. Outstanding async item tasks fell from 100000 to 4. These are single local observations without network I/O. Input and result lists still scale with item count. Platform CI pending.
+
 ### 15.2 Preserve ordered outcomes
 
 **Implementation / acceptance:** Stable original index, per-item success/error and identity even under out-of-order completion; bounded summary and explicit partial state.
@@ -1151,6 +1155,8 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 ### 15.3 Cancel and join owned async siblings
 
 **Implementation / acceptance:** Outer or individual task cancellation cancels and waits siblings; close resources before re-raising, committed effects remain committed.
+
+**Verification evidence:** See 15.1. tests/test_cluster_lifecycle.py and tests/test_night_cluster.py passed repeated cancellation, item cancellation and sibling cleanup tests in the same run.
 
 ### 15.4 Define sync cancellation limits
 

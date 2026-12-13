@@ -96,16 +96,21 @@ def _bounded_values(values: Iterable[T], maximum: int) -> list[T]:
     return result
 
 
+async def _cancel_and_drain(tasks: Iterable[asyncio.Task[Any]]) -> None:
+    owned = tuple(tasks)
+    for task in owned:
+        if not task.done():
+            task.cancel()
+    await wait_owned(asyncio.gather(*owned, return_exceptions=True))
+
+
 async def _gather_owned(tasks: Sequence[asyncio.Task[T]]) -> list[T]:
     try:
         return list(await asyncio.gather(*tasks))
     except BaseException:
         # A cancelled item makes gather return before its siblings finish.
         # Cancel once, then shield/drain cleanup even if the caller cancels again.
-        for task in tasks:
-            if not task.done():
-                task.cancel()
-        await wait_owned(asyncio.gather(*tasks, return_exceptions=True))
+        await _cancel_and_drain(tasks)
         raise
 
 
@@ -246,14 +251,28 @@ class ForgeCluster:
                 idempotency_key=idempotency_key(index, payload) if idempotency_key else None,
             )
 
-        with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="forge-bulk") as executor:
-            futures = {executor.submit(submit, index): index for index in range(len(values))}
-            for future in as_completed(futures):
-                index = futures[future]
+        indices = iter(range(len(values)))
+        claim = threading.Lock()
+        stop = threading.Event()
+
+        def worker() -> None:
+            while not stop.is_set():
+                with claim:
+                    index = next(indices, None)
+                if index is None:
+                    return
                 try:
-                    results[index] = BulkResult(index=index, value=future.result())
+                    results[index] = BulkResult(index=index, value=submit(index))
                 except Exception as exc:
                     results[index] = BulkResult(index=index, error=exc)
+
+        with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="forge-bulk") as executor:
+            try:
+                futures = [executor.submit(worker) for _ in range(min(max_workers, len(values)))]
+                for future in as_completed(futures):
+                    future.result()
+            finally:
+                stop.set()
         return [result for result in results if result is not None]
 
     def health_all(self) -> dict[str, ForgeResponse[Any] | Exception]:
@@ -398,17 +417,30 @@ class AsyncForgeCluster:
         if type(concurrency) is not int or not 1 <= concurrency <= 256:
             raise ValueError("concurrency must be between 1 and 256")
         bounded_operations = _bounded_values(operations, max_items)
-        semaphore = asyncio.Semaphore(concurrency)
+        results: list[BulkResult[T] | None] = [None] * len(bounded_operations)
 
-        async def run(index: int, operation: Callable[[], Awaitable[T]]) -> BulkResult[T]:
-            async with semaphore:
-                try:
-                    return BulkResult(index=index, value=await operation())
-                except Exception as exc:
-                    return BulkResult(index=index, error=exc)
+        async def run(index: int) -> None:
+            try:
+                results[index] = BulkResult(index=index, value=await bounded_operations[index]())
+            except Exception as exc:
+                results[index] = BulkResult(index=index, error=exc)
 
-        tasks = [asyncio.create_task(run(index, operation)) for index, operation in enumerate(bounded_operations)]
-        return await _gather_owned(tasks)
+        indices = iter(range(len(bounded_operations)))
+        pending: set[asyncio.Task[None]] = set()
+        try:
+            while True:
+                for index in islice(indices, concurrency - len(pending)):
+                    pending.add(asyncio.create_task(run(index)))
+                if not pending:
+                    break
+                done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+                # Surface cancellation before admitting any more writes.
+                for task in done:
+                    task.result()
+        except BaseException:
+            await _cancel_and_drain(pending)
+            raise
+        return [result for result in results if result is not None]
 
     async def health_all(self) -> dict[str, ForgeResponse[Any] | Exception]:
         async def health(endpoint: ForgeEndpoint):

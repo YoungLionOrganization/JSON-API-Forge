@@ -45,7 +45,7 @@ Iteration fetches on demand, buffers at most one bounded response and stops at `
 
 `batch_create_items` sends one transaction to the resource's `/_batch` endpoint. It requires 1–5000 object payloads; the configured server `max_batch_size` may be lower. The entire batch succeeds or rolls back. The server batch endpoint does not implement idempotent replay, so the helper never automatically retries or splits it. If a network failure leaves the result uncertain, reconcile application identifiers before resubmitting.
 
-Collection iterators and cluster bulk helpers are bounded. The default bulk input ceiling is 10,000 items; raise it only after evaluating memory and downstream capacity.
+Collection iterators and cluster bulk helpers are bounded. The default bulk input ceiling is 10,000 items; raise it only after evaluating memory and downstream capacity. Both helpers validate the input count before dispatch and retain inputs and ordered results in memory. Sync creation submits at most `max_workers` worker futures. Async bulk keeps at most `concurrency` item tasks in flight and checks completed tasks for cancellation before admitting more. On interruption, already running sync work can finish and is joined. Neither helper reverses completed writes.
 
 Multipart file uploads are never retried or failed over automatically, even with an idempotency key. Retry explicitly with a fresh body after checking the upload outcome. Cancelling async bulk work, including cancellation raised by an individual operation, cancels and waits for its sibling operations before returning. Completed server-side effects cannot be rolled back by cancellation.
 
