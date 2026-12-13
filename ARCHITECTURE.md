@@ -526,6 +526,8 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-libr
 
 Static review: confirm behavior before implementation. Priority is an engineering impact estimate, not CVSS.
 
+**Verification evidence:** Partial for 7.3 and 7.10 at 2412de70a13603e03f93625bfc03f6f4886c1c95 plus client.py and enterprise.py. Linux x86_64, CPython 3.13.5, HTTPX 0.29.0. Fourteen permanent-error cases failed before the fix. With `pytest -q --cov=json_api_forge --cov-report=json` 292 passed and 4 skipped (92.16%). In tests/test_transport_retry.py injected TLS and protocol failures stopped after one attempt, while resets and pool timeouts permitted two attempts then read failover. MockTransport does not qualify a real TLS deployment. CI pending.
+
 ### 7.11 Require explicit mutation replay contract
 
 **Implementation / acceptance:** Document and expose explicit mutation replay eligibility, preserving safe read retries and providing a migration path.

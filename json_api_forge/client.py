@@ -5,6 +5,7 @@ import ipaddress
 import json
 import math
 import re
+import ssl
 import time
 import unicodedata
 import uuid
@@ -25,6 +26,20 @@ from .pagination import Pagination, batch_payload
 _JSON_ACCEPT = "application/json"
 _HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+\Z")
 _REQUEST_ID = re.compile(r"[A-Za-z0-9._:-]{1,64}\Z")
+
+
+def _transient_transport_error(error: BaseException | None) -> bool:
+    if not isinstance(error, (httpx.TimeoutException, httpx.ConnectError, httpx.ReadError, httpx.WriteError)):
+        return False
+    # HTTPX wraps TLS errors in ConnectError. Avoid message matching and
+    # fail closed on cyclic or excessively long third-party exception chains.
+    for _ in range(16):
+        if isinstance(error, ssl.SSLError):
+            return False
+        error = error.__cause__ or error.__context__
+        if error is None:
+            return True
+    return False
 
 
 def _controls(value: str) -> bool:
@@ -469,6 +484,7 @@ class ForgeClient:
                     policy is None
                     or files is not None
                     or attempt >= policy.max_attempts
+                    or not _transient_transport_error(exc)
                     or not policy.permits(
                         normalized_method, idempotency_key=idempotency_key, retry_idempotent_operation=retry_idempotent_operation
                     )
@@ -696,6 +712,7 @@ class AsyncForgeClient:
                     policy is None
                     or files is not None
                     or attempt >= policy.max_attempts
+                    or not _transient_transport_error(exc)
                     or not policy.permits(
                         normalized_method, idempotency_key=idempotency_key, retry_idempotent_operation=retry_idempotent_operation
                     )
