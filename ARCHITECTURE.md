@@ -31,7 +31,7 @@ flowchart TD
 ### Evidence and execution policy
 
 - P0 protocol, data integrity, credentials, replay, cancellation and release; P1 advanced UX/observability/integrations/performance; P2 future scope, governance always P0. All 50 SDK issues individually mapped. Reports may predate newer implementations; reproduce first.
-- Order: 1–7 and 26 safety; 8–11 wire/data; 12–15 cluster; 16–21 management/files; 22–24 optional/scale; 25/27/28 packaging and tests; 29 governance throughout. Critical issue priority overrides group order.
+- Order: 1–7 and 25 safety; 8–11 wire/data; 12–15 cluster; 16–21 management/files; 22–24 optional/scale; 26/27/28 packaging and tests; 29 governance throughout. Critical issue priority overrides group order.
 - Record exact SHA, fixture/command/environment, expected/actual and gaps; mock HTTP, real main contract, OS matrix, installed wheel and reproducible release are distinct. Preserve sync/async parity, compatibility and no secret logs.
 - Preserve actual SASH 1.1 terms and third-party obligations, CLA, material AI disclosure, human review. No version/tag, release/PyPI upload, branch merge or production mutation; update MANIFEST.sha256 for every change.
 
@@ -42,7 +42,9 @@ Primary references: [SDK contract](PYTHON_LIBRARY.md), [package metadata](pyproj
 
 **Priority:** P0. **Ownership / inspect:** pyproject.toml; json_api_forge/__init__.py; json_api_forge/_version.py; PYTHON_LIBRARY.md.
 
-**Contract:** Package boundary public API and ownership preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** Independent typed SDK package and export surface; no runtime/server/editor copy or import-time optional dependency, stable versioned compatibility.
+
+**Dependencies:** None; all groups.
 
 ### 1.1 Preserve independent distribution
 
@@ -78,7 +80,9 @@ Primary references: [SDK contract](PYTHON_LIBRARY.md), [package metadata](pyproj
 
 **Priority:** P0. **Ownership / inspect:** json_api_forge/client.py; json_api_forge/_io.py; tests/test_async_transport_cleanup.py; tests/test_python_library.py.
 
-**Contract:** Client lifecycle transport ownership and sync/async parity preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** Each sync/async client owns defined transport and stream lifetimes; explicit close/cancel semantics and parity, no hidden orphan resources.
+
+**Dependencies:** 1; feeds 3–7, 12–21.
 
 ### 2.1 Define client-owned transport
 
@@ -108,7 +112,9 @@ Primary references: [SDK contract](PYTHON_LIBRARY.md), [package metadata](pyproj
 
 **Priority:** P0. **Ownership / inspect:** json_api_forge/client.py; json_api_forge/control_plane.py; tests/test_v051_security.py.
 
-**Contract:** URL path origin and request construction preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** URL and path construction enforce configured origin and segment identity; custom request cannot bypass credential or traversal rules.
+
+**Dependencies:** 1, 2; feeds 4–9, 16–21.
 
 ### 3.1 Validate canonical base URL
 
@@ -138,7 +144,9 @@ Primary references: [SDK contract](PYTHON_LIBRARY.md), [package metadata](pyproj
 
 **Priority:** P0. **Ownership / inspect:** json_api_forge/client.py; json_api_forge/control_plane.py; json_api_forge/options.py; tests/test_v051_security.py.
 
-**Contract:** Credentials TLS proxy and connection policy preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** Credentials, TLS, proxy and pool policy are typed and origin-bound; no trust downgrade, ambient credential leak or unlimited connections.
+
+**Dependencies:** 2, 3; feeds 7, 12–16.
 
 ### 4.1 Separate credential types
 
@@ -168,7 +176,7 @@ Primary references: [SDK contract](PYTHON_LIBRARY.md), [package metadata](pyproj
 
 **Implementation / acceptance:** Expose validated max connections, keepalive and pool timeout through a shared transport options object.
 
-**Reported issue:** [#106](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/106) — [Python SDK][P2] Add configurable HTTP connection pool limits. Reproduce at current revision before implementation.
+**Reported issue:** [#106](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/106) — [Python SDK][P2] Add configurable HTTP connection pool limits. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -188,7 +196,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Expose safe SSL context or verified CA and client certificate configuration; reject insecure defaults and document examples.
 
-**Reported issue:** [#107](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/107) — [Python SDK][P1] Support explicit private CA and mutual TLS configuration. Reproduce at current revision before implementation.
+**Reported issue:** [#107](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/107) — [Python SDK][P1] Support explicit private CA and mutual TLS configuration. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -208,7 +216,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Add explicit proxy settings with secret-safe diagnostics, no ambient proxy inheritance and documented credential handling.
 
-**Reported issue:** [#108](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/108) — [Python SDK][P2] Provide opt-in controlled proxy support. Reproduce at current revision before implementation.
+**Reported issue:** [#108](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/108) — [Python SDK][P2] Provide opt-in controlled proxy support. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -228,7 +236,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Offer typed mutually exclusive authentication modes or explicit supported combinations; document reserved headers and avoid silent overrides.
 
-**Reported issue:** [#109](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/109) — [Python SDK][P1] Make request credential policy explicit and typed. Reproduce at current revision before implementation.
+**Reported issue:** [#109](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/109) — [Python SDK][P1] Make request credential policy explicit and typed. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -248,7 +256,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Priority:** P0. **Ownership / inspect:** json_api_forge/client.py; json_api_forge/models.py; tests/test_response_json.py.
 
-**Contract:** Request bodies JSON fidelity and outbound budgets preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** Request representation distinguishes omitted/null and raw/multipart/JSON, validates type and byte budgets before I/O.
+
+**Dependencies:** 2–4; feeds 7, 9–11, 20, 22.
 
 ### 5.1 Separate omitted body from JSON null
 
@@ -278,7 +288,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Use an internal sentinel and explicit encoding for JSON null while preserving backwards compatibility for omitted arguments.
 
-**Reported issue:** [#110](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/110) — [Python SDK][P2] Distinguish intentional JSON null from omitted request body. Reproduce at current revision before implementation.
+**Reported issue:** [#110](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/110) — [Python SDK][P2] Distinguish intentional JSON null from omitted request body. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -298,7 +308,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Add configurable JSON and multipart byte budgets, fail before network submission where possible and document stream limitations.
 
-**Reported issue:** [#111](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/111) — [Python SDK][P2] Enforce outbound request body byte budgets. Reproduce at current revision before implementation.
+**Reported issue:** [#111](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/111) — [Python SDK][P2] Enforce outbound request body byte budgets. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -318,7 +328,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Priority:** P0. **Ownership / inspect:** json_api_forge/client.py; json_api_forge/errors.py; json_api_forge/models.py; tests/test_response_json.py; tests/test_python_library.py.
 
-**Contract:** Response decoding protocol errors and bounds preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** Response decoding is bounded strict JSON with root fidelity, metadata and typed protocol/HTTP errors; close owned stream on every path.
+
+**Dependencies:** 2–5; feeds 7–11, 16–23.
 
 ### 6.1 Validate response body budget
 
@@ -348,7 +360,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Centralize strict integer validation, reject booleans/fractions, establish configurable hard ceiling and apply per-request overrides consistently.
 
-**Reported issue:** [#105](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/105) — [Python SDK][P2] Validate exact response-budget parameter types and ceilings. Reproduce at current revision before implementation.
+**Reported issue:** [#105](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/105) — [Python SDK][P2] Validate exact response-budget parameter types and ceilings. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -368,7 +380,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Validate content-type/status combinations with a documented compatibility option for legacy servers.
 
-**Reported issue:** [#113](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/113) — [Python SDK][P2] Validate response content type and empty-body semantics. Reproduce at current revision before implementation.
+**Reported issue:** [#113](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/113) — [Python SDK][P2] Validate response content type and empty-body semantics. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -388,7 +400,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Add a backward-compatible ForgeProtocolError and distinguish decode/shape errors from HTTP status errors.
 
-**Reported issue:** [#114](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/114) — [Python SDK][P2] Introduce a dedicated protocol error taxonomy. Reproduce at current revision before implementation.
+**Reported issue:** [#114](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/114) — [Python SDK][P2] Introduce a dedicated protocol error taxonomy. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -414,7 +426,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Priority:** P0. **Ownership / inspect:** json_api_forge/options.py; json_api_forge/client.py; json_api_forge/enterprise.py; tests/test_python_library.py.
 
-**Contract:** Retry deadlines and safe mutation replay preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** End-to-end retry policy conservatively distinguishes safe reads and explicit mutation replay contracts, with total deadline and stable request identity.
+
+**Dependencies:** 2–6; feeds 14–16, 20.
 
 ### 7.1 Preserve bounded retry options
 
@@ -448,7 +462,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Parse RFC-compatible HTTP dates using an injectable UTC clock, apply documented bounds, and preserve numeric behavior.
 
-**Reported issue:** [#90](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/90) — [Python SDK][P2] Honor HTTP-date Retry-After values. Reproduce at current revision before implementation.
+**Reported issue:** [#90](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/90) — [Python SDK][P2] Honor HTTP-date Retry-After values. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -468,7 +482,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Expose a total monotonic deadline shared by attempts and backoff for both sync and async clients.
 
-**Reported issue:** [#91](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/91) — [Python SDK][P2] Enforce an end-to-end retry deadline. Reproduce at current revision before implementation.
+**Reported issue:** [#91](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/91) — [Python SDK][P2] Enforce an end-to-end retry deadline. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -488,7 +502,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Classify HTTPX failure causes conservatively; never weaken certificate validation.
 
-**Reported issue:** [#92](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/92) — [Python SDK][P2] Distinguish permanent transport failures from retryable ones. Reproduce at current revision before implementation.
+**Reported issue:** [#92](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/92) — [Python SDK][P2] Distinguish permanent transport failures from retryable ones. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -508,7 +522,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Document and expose explicit mutation replay eligibility, preserving safe read retries and providing a migration path.
 
-**Reported issue:** [#93](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/93) — [Python SDK][P1] Require explicit mutation replay contract. Reproduce at current revision before implementation.
+**Reported issue:** [#93](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/93) — [Python SDK][P1] Require explicit mutation replay contract. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -534,7 +548,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Priority:** P1. **Ownership / inspect:** json_api_forge/models.py; json_api_forge/errors.py; json_api_forge/client.py; tests/test_python_library.py.
 
-**Contract:** Request observers diagnostics and typed headers preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** Observers and headers expose redacted structured metadata, not resource secrets or arbitrary unbounded representations.
+
+**Dependencies:** 3–7; applies to 12–16.
 
 ### 8.1 Preserve structured RequestAttempt
 
@@ -564,7 +580,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Implement bounded structured traversal, consistent sensitive-field redaction and a safe public diagnostic export.
 
-**Reported issue:** [#115](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/115) — [Python SDK][P2] Bound and redact structured diagnostics serialization. Reproduce at current revision before implementation.
+**Reported issue:** [#115](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/115) — [Python SDK][P2] Bound and redact structured diagnostics serialization. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -584,7 +600,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Support normalized route labels and opt-in sanitized detail; avoid query strings and credentials.
 
-**Reported issue:** [#116](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/116) — [Python SDK][P2] Separate route templates from observer resource identifiers. Reproduce at current revision before implementation.
+**Reported issue:** [#116](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/116) — [Python SDK][P2] Separate route templates from observer resource identifiers. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -604,7 +620,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Define observer execution contract, add optional async observer or bounded dispatch and isolate observer failure.
 
-**Reported issue:** [#117](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/117) — [Python SDK][P2] Add async-safe observer delivery. Reproduce at current revision before implementation.
+**Reported issue:** [#117](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/117) — [Python SDK][P2] Add async-safe observer delivery. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -624,7 +640,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Add an immutable allowlisted response metadata interface with typed accessors and avoid exposing credential-bearing headers.
 
-**Reported issue:** [#118](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/118) — [Python SDK][P2] Expose typed rate-limit and pagination response headers. Reproduce at current revision before implementation.
+**Reported issue:** [#118](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/118) — [Python SDK][P2] Expose typed rate-limit and pagination response headers. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -644,7 +660,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Priority:** P0. **Ownership / inspect:** json_api_forge/client.py; json_api_forge/models.py; contract-tests/test_against_main.py; PYTHON_LIBRARY.md.
 
-**Contract:** CRUD named operations and API contract preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** Typed application methods consume main's canonical routes and errors, not client-inferred authorization or operation effects.
+
+**Dependencies:** 3–7; feeds 10–11, 22–23.
 
 ### 9.1 Qualify health and metadata
 
@@ -674,7 +692,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Priority:** P0. **Ownership / inspect:** json_api_forge/pagination.py; json_api_forge/client.py; tests/test_v052_pagination.py.
 
-**Contract:** Offset cursor pagination and traversal preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** Pagination is on-demand bounded traversal with explicit offset/cursor contract and checkpoint; no implied snapshot consistency.
+
+**Dependencies:** 6, 7, 9.
 
 ### 10.1 Keep offset default and cursor explicit
 
@@ -704,7 +724,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Introduce independent max_pages and traversal deadline with resumable cursor/offset information.
 
-**Reported issue:** [#120](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/120) — [Python SDK][P2] Add configurable page-request ceiling and elapsed-time budget. Reproduce at current revision before implementation.
+**Reported issue:** [#120](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/120) — [Python SDK][P2] Add configurable page-request ceiling and elapsed-time budget. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -724,7 +744,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Validate echoed offset/total semantics and detect non-advancing or inconsistent pages without requiring optional fields.
 
-**Reported issue:** [#121](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/121) — [Python SDK][P2] Validate offset and continuation metadata against request. Reproduce at current revision before implementation.
+**Reported issue:** [#121](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/121) — [Python SDK][P2] Validate offset and continuation metadata against request. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -744,7 +764,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Expose opaque checkpoint state with mode, cursor/offset and stable query identity; reject mismatched resumes.
 
-**Reported issue:** [#122](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/122) — [Python SDK][P2] Make pagination resumable with explicit checkpoint state. Reproduce at current revision before implementation.
+**Reported issue:** [#122](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/122) — [Python SDK][P2] Make pagination resumable with explicit checkpoint state. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -764,7 +784,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Expose documented stable-sort and snapshot/cursor options when supported by server; do not promise snapshot behavior otherwise.
 
-**Reported issue:** [#123](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/123) — [Python SDK][P2] Support snapshot-consistent pagination contracts. Reproduce at current revision before implementation.
+**Reported issue:** [#123](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/123) — [Python SDK][P2] Support snapshot-consistent pagination contracts. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -790,7 +810,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Priority:** P0. **Ownership / inspect:** json_api_forge/pagination.py; json_api_forge/client.py; json_api_forge/enterprise.py; tests/test_v052_pagination.py; tests/test_python_enterprise.py.
 
-**Contract:** Atomic batch and bulk outcome contracts preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** Atomic server batch is a single non-auto-replayed request; cluster bulk is independently scheduled and may partially succeed.
+
+**Dependencies:** 5–7, 9, 10; feeds 15.
 
 ### 11.1 Preserve one server atomic batch
 
@@ -820,7 +842,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Create typed batch result parsing with count/index validation and documented atomic versus partial semantics.
 
-**Reported issue:** [#124](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/124) — [Python SDK][P2] Add typed per-item batch outcome validation. Reproduce at current revision before implementation.
+**Reported issue:** [#124](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/124) — [Python SDK][P2] Add typed per-item batch outcome validation. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -846,7 +868,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Priority:** P0. **Ownership / inspect:** json_api_forge/enterprise.py; tests/test_cluster_lifecycle.py; tests/test_night_cluster.py.
 
-**Contract:** Enterprise endpoint and cluster lifecycle preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** Cluster endpoints have independent validated origin/credential/transport and transactional ownership; health does not establish consistency.
+
+**Dependencies:** 2–4, 7; feeds 13–15.
 
 ### 12.1 Validate endpoint identity
 
@@ -876,7 +900,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Make construction transactional and dispose already-created clients on failure; define async construction ownership.
 
-**Reported issue:** [#97](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/97) — [Python SDK][P2] Implement cluster endpoint construction rollback. Reproduce at current revision before implementation.
+**Reported issue:** [#97](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/97) — [Python SDK][P2] Implement cluster endpoint construction rollback. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -896,7 +920,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Add typed, validated endpoint transport options and ensure secret-safe representation; preserve custom factory behavior.
 
-**Reported issue:** [#102](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/102) — [Python SDK][P2] Support per-endpoint transport configuration. Reproduce at current revision before implementation.
+**Reported issue:** [#102](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/102) — [Python SDK][P2] Support per-endpoint transport configuration. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -916,7 +940,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Priority:** P0. **Ownership / inspect:** json_api_forge/enterprise.py; tests/test_python_enterprise.py; tests/test_night_cluster.py.
 
-**Contract:** Weighted routing and circuit breaker state preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** Weighted rendezvous and breaker state are deterministic and concurrency-safe; cooldown/half-open admission and observability are bounded.
+
+**Dependencies:** 12; feeds 14–15.
 
 ### 13.1 Define routing strategies
 
@@ -946,7 +972,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Add atomic half-open probe admission, bounded cooldown and deterministic all-open behavior in both clients.
 
-**Reported issue:** [#95](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/95) — [Python SDK][P2] Implement half-open circuit-breaker admission. Reproduce at current revision before implementation.
+**Reported issue:** [#95](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/95) — [Python SDK][P2] Implement half-open circuit-breaker admission. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -966,7 +992,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Use a documented weighted rendezvous scoring formula with deterministic hashing and numerical guards.
 
-**Reported issue:** [#96](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/96) — [Python SDK][P2] Correct weighted rendezvous distribution. Reproduce at current revision before implementation.
+**Reported issue:** [#96](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/96) — [Python SDK][P2] Correct weighted rendezvous distribution. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -986,7 +1012,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Provide read-only state snapshots and structured transition notifications with bounded, redacted fields.
 
-**Reported issue:** [#99](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/99) — [Python SDK][P2] Add circuit-breaker state observability. Reproduce at current revision before implementation.
+**Reported issue:** [#99](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/99) — [Python SDK][P2] Add circuit-breaker state observability. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1006,7 +1032,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Priority:** P0. **Ownership / inspect:** json_api_forge/enterprise.py; json_api_forge/options.py; tests/test_night_cluster.py.
 
-**Contract:** Cluster failover consistency and total budgets preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** Failover is bounded by shared deadline, attempts and explicit replay/consistency domain; no cross-store duplicate mutation assumption.
+
+**Dependencies:** 7, 12, 13.
 
 ### 14.1 Restrict mutation failover by default
 
@@ -1036,7 +1064,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Add an explicit shared-idempotency-domain setting and restrict mutation failover by default when unknown.
 
-**Reported issue:** [#94](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/94) — [Python SDK][P1] Protect cluster failover across independent idempotency stores. Reproduce at current revision before implementation.
+**Reported issue:** [#94](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/94) — [Python SDK][P1] Protect cluster failover across independent idempotency stores. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1056,7 +1084,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Expose total cluster latency/attempt limits and propagate remaining time to clients.
 
-**Reported issue:** [#98](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/98) — [Python SDK][P2] Add cluster-wide request deadline and failover attempt budget. Reproduce at current revision before implementation.
+**Reported issue:** [#98](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/98) — [Python SDK][P2] Add cluster-wide request deadline and failover attempt budget. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1076,7 +1104,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Attach typed endpoint attempt summaries to ForgeClusterUnavailable while retaining a redacted string message.
 
-**Reported issue:** [#104](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/104) — [Python SDK][P2] Expose structured cluster failure diagnostics. Reproduce at current revision before implementation.
+**Reported issue:** [#104](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/104) — [Python SDK][P2] Expose structured cluster failure diagnostics. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1096,7 +1124,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Priority:** P0. **Ownership / inspect:** json_api_forge/enterprise.py; json_api_forge/_io.py; tests/test_async_transport_cleanup.py; tests/test_night_cluster.py.
 
-**Contract:** Bulk scheduling cancellation and recovery preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** Bulk scheduler bounds both input and in-flight work, orders partial outcomes and owns cancellation; completed effects cannot be rolled back by cancellation.
+
+**Dependencies:** 11–14.
 
 ### 15.1 Bound input and in-flight work
 
@@ -1126,7 +1156,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Use bounded in-flight scheduling and preserve result order and per-item error handling.
 
-**Reported issue:** [#100](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/100) — [Python SDK][P2] Bound bulk scheduling queue memory. Reproduce at current revision before implementation.
+**Reported issue:** [#100](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/100) — [Python SDK][P2] Bound bulk scheduling queue memory. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1146,7 +1176,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Provide documented failed-index retry/resume helpers with stable idempotency key mapping and no automatic unsafe replay.
 
-**Reported issue:** [#101](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/101) — [Python SDK][P2] Define bulk partial-success recovery API. Reproduce at current revision before implementation.
+**Reported issue:** [#101](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/101) — [Python SDK][P2] Define bulk partial-success recovery API. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1166,7 +1196,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Provide bounded parallel health probes with per-endpoint and overall deadlines.
 
-**Reported issue:** [#103](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/103) — [Python SDK][P2] Prevent sequential health check head-of-line blocking. Reproduce at current revision before implementation.
+**Reported issue:** [#103](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/103) — [Python SDK][P2] Prevent sequential health check head-of-line blocking. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1186,7 +1216,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Priority:** P0. **Ownership / inspect:** json_api_forge/control_plane.py; json_api_forge/client.py; tests/test_python_control_plane.py; tests/test_async_session_races.py.
 
-**Contract:** Control plane transport and credentials preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** Control plane uses distinct session namespace, exact tokens and generation-safe auth adoption; never replay management writes automatically.
+
+**Dependencies:** 2–7; feeds 17–21.
 
 ### 16.1 Preserve separate management namespace
 
@@ -1216,7 +1248,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Validate complete authentication payload and token before committing session transition; document prior-session behavior on failure.
 
-**Reported issue:** [#130](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/130) — [Python SDK][P1] Validate authentication response before replacing an existing session. Reproduce at current revision before implementation.
+**Reported issue:** [#130](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/130) — [Python SDK][P1] Validate authentication response before replacing an existing session. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1236,7 +1268,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Map authentication failure to typed session-expired state and clear only the matching session revision where appropriate.
 
-**Reported issue:** [#131](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/131) — [Python SDK][P2] Provide explicit expired-session handling. Reproduce at current revision before implementation.
+**Reported issue:** [#131](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/131) — [Python SDK][P2] Provide explicit expired-session handling. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1256,7 +1288,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Document non-thread-safe usage or synchronize credential snapshots and transitions without holding locks during network IO.
 
-**Reported issue:** [#132](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/132) — [Python SDK][P2] Add sync control-plane thread-safety contract. Reproduce at current revision before implementation.
+**Reported issue:** [#132](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/132) — [Python SDK][P2] Add sync control-plane thread-safety contract. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1282,7 +1314,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Priority:** P0. **Ownership / inspect:** json_api_forge/control_plane.py; contract-tests/test_against_main.py; tests/test_python_control_plane.py.
 
-**Contract:** Control-plane projects documents and capability preflight preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** Project/document API preserves scoped path, optimistic revision, typed conflicts and capabilities; main remains semantic validator.
+
+**Dependencies:** 3, 6, 7, 16.
 
 ### 17.1 Qualify profile and capability reads
 
@@ -1312,7 +1346,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Add typed revision-conflict exception/result with safe current revision information and a documented fetch/merge/retry flow.
 
-**Reported issue:** [#129](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/129) — [Python SDK][P2] Expose conditional document save conflicts as typed errors. Reproduce at current revision before implementation.
+**Reported issue:** [#129](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/129) — [Python SDK][P2] Expose conditional document save conflicts as typed errors. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1332,7 +1366,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Provide optional capability snapshot/preflight with refresh/invalidation while treating server authorization as authoritative.
 
-**Reported issue:** [#134](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/134) — [Python SDK][P2] Add capability-aware control-plane operation preflight. Reproduce at current revision before implementation.
+**Reported issue:** [#134](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/134) — [Python SDK][P2] Add capability-aware control-plane operation preflight. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1352,7 +1386,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Priority:** P0. **Ownership / inspect:** json_api_forge/control_plane.py; tests/test_python_control_plane.py; contract-tests/test_against_main.py.
 
-**Contract:** Control-plane identity roles membership and audit preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** Role/membership/invitation/audit payloads preserve scope and server authority; secrets never logged, sync/async behavior consistent.
+
+**Dependencies:** 16, 17.
 
 ### 18.1 Qualify profile updates
 
@@ -1382,7 +1418,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Priority:** P1. **Ownership / inspect:** json_api_forge/control_plane.py; PYTHON_LIBRARY.md; contract-tests/test_against_main.py.
 
-**Contract:** Collaboration database browse and call integration preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** Collaboration and read-only database browsing use explicit bounded scoped routes; call ticket/URL enables browser, not SDK media transport.
+
+**Dependencies:** 16–18.
 
 ### 19.1 Qualify areas and messages
 
@@ -1412,7 +1450,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Expose server-supported history cursor/before parameters and a bounded iterator; align with server contract.
 
-**Reported issue:** [#133](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/133) — [Python SDK][P2] Provide message history traversal in control-plane SDK. Reproduce at current revision before implementation.
+**Reported issue:** [#133](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/133) — [Python SDK][P2] Provide message history traversal in control-plane SDK. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1432,7 +1470,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Priority:** P0. **Ownership / inspect:** json_api_forge/control_plane.py; json_api_forge/_io.py; tests/test_async_attachment_io.py; tests/test_v051_security.py.
 
-**Contract:** Attachment upload and source identity preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** Upload source identity, snapshot and byte budget protect local I/O; multipart non-replayable, async workers owned and drained.
+
+**Dependencies:** 2, 5, 7, 16, 19.
 
 ### 20.1 Open only regular source files
 
@@ -1462,7 +1502,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Priority:** P0. **Ownership / inspect:** json_api_forge/control_plane.py; json_api_forge/_io.py; tests/test_async_attachment_io.py; tests/test_v051_security.py.
 
-**Contract:** Attachment downloads durability and destination policy preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** Download stages bounded bytes to explicit destination, validates integrity and distinguishes precommit from postcommit durability failure.
+
+**Dependencies:** 2, 6, 16, 19.
 
 ### 21.1 Stream to private temporary file
 
@@ -1492,7 +1534,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Provide sync and async context-managed iterators with total byte limits, cancellation-safe close and optional digest verification.
 
-**Reported issue:** [#119](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/119) — [Python SDK][P2] Support memory-bounded streaming downloads. Reproduce at current revision before implementation.
+**Reported issue:** [#119](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/119) — [Python SDK][P2] Support memory-bounded streaming downloads. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1512,7 +1554,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Add overwrite=False option or explicit replacement policy with backwards-compatible transition and safe atomic implementation.
 
-**Reported issue:** [#125](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/125) — [Python SDK][P2] Make attachment overwrite policy explicit. Reproduce at current revision before implementation.
+**Reported issue:** [#125](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/125) — [Python SDK][P2] Make attachment overwrite policy explicit. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1532,7 +1574,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Report committed-but-durability-uncertain state separately and document recovery instead of implying no write occurred.
 
-**Reported issue:** [#126](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/126) — [Python SDK][P2] Distinguish post-commit attachment durability failures. Reproduce at current revision before implementation.
+**Reported issue:** [#126](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/126) — [Python SDK][P2] Distinguish post-commit attachment durability failures. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1552,7 +1594,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Use descriptor-relative operations where supported and document conservative fallback behavior.
 
-**Reported issue:** [#127](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/127) — [Python SDK][P1] Support attachment destination identity confinement. Reproduce at current revision before implementation.
+**Reported issue:** [#127](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/127) — [Python SDK][P1] Support attachment destination identity confinement. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1572,7 +1614,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Expose optional expected digest/size from trusted attachment metadata; verify before atomic commit and report mismatch.
 
-**Reported issue:** [#128](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/128) — [Python SDK][P2] Add attachment integrity contract for downloads. Reproduce at current revision before implementation.
+**Reported issue:** [#128](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/128) — [Python SDK][P2] Add attachment integrity contract for downloads. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1592,7 +1634,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Priority:** P1. **Ownership / inspect:** json_api_forge/integrations/ddm.py; json_api_forge/models.py; tests/test_python_library.py.
 
-**Contract:** DDM adapter type fidelity and conversion budgets preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** Optional DDM adapter preserves supported JSON root/key/value fidelity, bounded recursion and metadata; no full binary DDM guarantee.
+
+**Dependencies:** 1, 5, 6, 9.
 
 ### 22.1 Keep DDM optional
 
@@ -1626,7 +1670,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Introduce cycle detection, depth and node budgets; return ForgeIntegrationError with a safe path instead of RecursionError.
 
-**Reported issue:** [#135](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/135) — [Python SDK][P2] Bound recursive DDM conversion and detect cycles. Reproduce at current revision before implementation.
+**Reported issue:** [#135](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/135) — [Python SDK][P2] Bound recursive DDM conversion and detect cycles. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1646,7 +1690,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Require string keys or explicitly reject collisions before serialization; document supported conversion.
 
-**Reported issue:** [#136](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/136) — [Python SDK][P2] Prevent DDM mapping key coercion collisions. Reproduce at current revision before implementation.
+**Reported issue:** [#136](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/136) — [Python SDK][P2] Prevent DDM mapping key coercion collisions. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1666,7 +1710,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Define a typed conversion envelope or documented reversible marker for non-object responses and preserve metadata.
 
-**Reported issue:** [#137](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/137) — [Python SDK][P2] Preserve DDM response root-type fidelity. Reproduce at current revision before implementation.
+**Reported issue:** [#137](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/137) — [Python SDK][P2] Preserve DDM response root-type fidelity. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1692,7 +1736,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Priority:** P1. **Ownership / inspect:** json_api_forge/integrations/younglion.py; json_api_forge/integrations/__init__.py; PYTHON_LIBRARY.md.
 
-**Contract:** YoungLion integration and optional ecosystem preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** YoungLion facade remains optional and shares base conversion/transport policy, sync/async parity and explicit supported extras.
+
+**Dependencies:** 1, 9, 22.
 
 ### 23.1 Preserve YoungLion facade contract
 
@@ -1722,7 +1768,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Provide async YoungLion facade with matching CRUD and lifecycle behavior, delegating to shared validation.
 
-**Reported issue:** [#138](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/138) — [Python SDK][P2] Provide async YoungLion facade parity. Reproduce at current revision before implementation.
+**Reported issue:** [#138](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/138) — [Python SDK][P2] Provide async YoungLion facade parity. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1742,7 +1788,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Priority:** P1. **Ownership / inspect:** json_api_forge/client.py; json_api_forge/pagination.py; json_api_forge/enterprise.py; json_api_forge/_io.py.
 
-**Contract:** Performance bounded memory and adaptive resource strategy preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** Measured resource strategy separates network, file/CPU work, scheduling and lazy response use; no mandatory new service or GPU.
+
+**Dependencies:** All runtime groups.
 
 ### 24.1 Measure real workload envelope
 
@@ -1776,7 +1824,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Priority:** P0. **Ownership / inspect:** SECURITY.md; json_api_forge/client.py; json_api_forge/control_plane.py; json_api_forge/errors.py; tests/test_v051_security.py.
 
-**Contract:** Security privacy and failure injection preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** Security and fault injection apply to endpoint, credentials, parser, file and observer surfaces; actual server authorization and TLS unchanged.
+
+**Dependencies:** All groups, P0 throughout.
 
 ### 25.1 Maintain trust model
 
@@ -1806,7 +1856,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Priority:** P0. **Ownership / inspect:** json_api_forge/__init__.py; json_api_forge/models.py; json_api_forge/py.typed; pyproject.toml; tests; PYTHON_LIBRARY.md.
 
-**Contract:** Typing documentation compatibility and installed package preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** Installed typing, documentation and dependency compatibility remain explicit public API contract across Python/HTTPX versions.
+
+**Dependencies:** 1, 2, 6, 9, 16, 22–23.
 
 ### 26.1 Maintain public type surface
 
@@ -1836,7 +1888,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Add CI jobs testing minimum and newest allowed HTTPX releases, including real socket and cancellation cases.
 
-**Reported issue:** [#139](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/139) — [Python SDK][P2] Validate minimum and maximum supported HTTPX versions. Reproduce at current revision before implementation.
+**Reported issue:** [#139](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/139) — [Python SDK][P2] Validate minimum and maximum supported HTTPX versions. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1856,7 +1908,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Test installed wheel and sdist in isolated environments with mypy or pyright and optional extras matrix.
 
-**Reported issue:** [#140](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/140) — [Python SDK][P2] Add installed-wheel public typing and import contract gate. Reproduce at current revision before implementation.
+**Reported issue:** [#140](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/140) — [Python SDK][P2] Add installed-wheel public typing and import contract gate. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1876,7 +1928,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Priority:** P0. **Ownership / inspect:** contract-tests/test_against_main.py; .github/workflows/python-library.yml; .github/workflows/codeql.yml; scripts/check_critical_coverage.py; tests.
 
-**Contract:** Server contract tests cross-platform CI and coverage preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** Separate pinned main contract, OS matrix, distro install and coverage distinguish current failed/cancelled workflow from historical passes.
+
+**Dependencies:** All affected groups; gates 28.
 
 ### 27.1 Keep pinned main integration separate
 
@@ -1916,7 +1970,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Priority:** P0. **Ownership / inspect:** pyproject.toml; VERSION; LICENSE-METADATA.json; RELEASE.md; RELEASE_ASSETS.md; RELEASE_CHECKLIST.md; .github/workflows/python-library.yml.
 
-**Contract:** Reproducible package artifacts license and suite release preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** Reproducible artifacts, exact source, license and authorized component release are distinct from CI build; no automatic PyPI/GitHub publication.
+
+**Dependencies:** 26, 27.
 
 ### 28.1 Record existing release baseline
 
@@ -1956,7 +2012,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Priority:** P2. **Ownership / inspect:** AGENTS.md; ARCHITECTURE.md; ROADMAP.md; PYTHON_LIBRARY.md; GOVERNANCE.md; AI_USAGE_POLICY.md.
 
-**Contract:** Long-term SDK direction and governance preserves explicit transport/resource ownership, canonical server behavior, bounded input/work and sync/async compatibility. Do not infer server authority from client validation.
+**Contract:** Future typed client/enterprise/DDM directions preserve source ownership, explicit compatibility and evidence; owner controls version and publication.
+
+**Dependencies:** All groups.
 
 ### 29.1 Maintain stable numbered requirements
 
