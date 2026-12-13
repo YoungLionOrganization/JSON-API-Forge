@@ -4,10 +4,12 @@ import math
 import random
 from dataclasses import dataclass, field
 
+SAFE_READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
 
 @dataclass(frozen=True, slots=True)
 class RetryPolicy:
-    """Bounded retry policy; unsafe requests require an idempotency key."""
+    """Bounded retry policy; mutation replay requires an explicit operation contract."""
 
     max_attempts: int = 3
     backoff_seconds: float = 0.2
@@ -32,8 +34,10 @@ class RetryPolicy:
         if any(type(status) is not int or status < 400 or status > 599 for status in self.retry_statuses):
             raise ValueError("retry_statuses must contain HTTP error status codes")
 
-    def permits(self, method: str, *, idempotency_key: str | None) -> bool:
-        return method.upper() in {"GET", "HEAD", "OPTIONS", "PUT", "DELETE"} or bool(idempotency_key)
+    def permits(self, method: str, *, idempotency_key: str | None, retry_idempotent_operation: bool = False) -> bool:
+        return method.upper() in SAFE_READ_METHODS or (
+            method.upper() == "POST" and retry_idempotent_operation is True and bool(idempotency_key and idempotency_key.strip())
+        )
 
     def delay(self, failed_attempt: int, *, retry_after: str | None = None) -> float:
         if retry_after is not None:

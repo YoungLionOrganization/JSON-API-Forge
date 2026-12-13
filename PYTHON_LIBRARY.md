@@ -19,7 +19,9 @@ All response objects expose the decoded data, HTTP status, server request ID, id
 
 ## Retry and routing rules
 
-`RetryPolicy` uses capped exponential backoff and honors a bounded `Retry-After`. GET-like operations may retry according to policy. POST/PATCH requests require an explicit idempotency key before the SDK permits retry or cross-endpoint failover. One request ID is preserved across allowed attempts.
+With `RetryPolicy`, only GET, HEAD and OPTIONS retry by default. Clusters fail over only these reads. Existing callers relying on PUT, DELETE or keyed writes being replayed must now reconcile uncertain outcomes before resubmitting.
+
+For a POST RPC that you have verified commits all effects and its idempotency record in one SQL transaction, use `client.call_operation("demo", "transfer", payload, idempotency_key=command_id, retry_idempotent_operation=True)` with a retry policy. The async client takes the same arguments. This caller assertion requires the default Idempotency-Key header, a stable principal and one ledger behind the URL. The SDK snapshots the JSON object and reuses the request ID and key on that endpoint. It cannot discover the server configuration or deduplicate external effects. No mutation fails over to another endpoint. Multipart and atomic batches remain single attempt.
 
 ## Bounded collection traversal and atomic batches
 

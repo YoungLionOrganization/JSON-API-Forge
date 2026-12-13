@@ -446,6 +446,14 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** PUT/DELETE may invoke declarative side effects; explicit server idempotency capability and caller intent required, no key-only guarantee.
 
+**Verification evidence:**
+
+- Revision: 54fb19ed99f52a04bf66a608e3d317dafaaf88ac plus this change to client.py, options.py and enterprise.py (also 7.11, 14.1).
+- Environment and fixture: Linux x86_64, CPython 3.13.5, HTTPX MockTransport, tests/test_mutation_replay.py.
+- Command: `pytest -q --cov=json_api_forge`. Expected one default write after a lost response, repeated keyed RPC only on explicit opt-in to the same endpoint.
+- Observed: 272 passed, 4 skipped, 91.88% coverage. Sync and async calls retained payload and request identity across permitted attempts. No second ledger contacted.
+- Remaining limitations: mocked ledger, caller verifies server configuration. SDK platform CI and real SQL replay qualification pending.
+
 ### 7.5 Treat multipart as non-replayable
 
 **Implementation / acceptance:** Never retry/fail over automatic file upload or one-shot body even with key, check actual outcome and reopen explicit fresh source.
@@ -542,7 +550,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Keep narrow documentary or historical fact distinct from runtime qualification.
 
-**Baseline evidence only:** json_api_forge/options.py declares max_attempts=3 and finite capped backoff; mutation replay remains pending.
+**Baseline evidence only:** json_api_forge/options.py declares max_attempts=3 and finite capped backoff; mutation replay requires an explicit keyed RPC contract.
 
 ## 8.0 Request observers diagnostics and typed headers
 
@@ -1039,6 +1047,8 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 ### 14.1 Restrict mutation failover by default
 
 **Implementation / acceptance:** Unknown/independent idempotency domains cannot safely replay a committed mutation across endpoints; explicit shared domain and operation contract required.
+
+**Verification evidence:** See 7.4 for revision, fixture, command and limits. The two-endpoint tests include exhausted explicit RPC retries and default PUT, DELETE, POST and PATCH. No mutation failover is supported.
 
 ### 14.2 Share total request budget
 

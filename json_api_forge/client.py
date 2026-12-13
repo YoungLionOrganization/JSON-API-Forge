@@ -10,6 +10,7 @@ import unicodedata
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
 from contextlib import asynccontextmanager
+from copy import deepcopy
 from typing import Any, Literal
 from urllib.parse import quote, unquote, urlsplit
 
@@ -110,6 +111,18 @@ def _route(value: str) -> str:
     if not parts or any(not part for part in parts):
         raise ValueError("route must contain non-empty path segments")
     return "/".join(_segment(part) for part in parts)
+
+
+def _operation_snapshot(method: str, path: str, key: str | None, body: Any, enabled: bool) -> Any:
+    if enabled is False:
+        return body
+    if enabled is not True or method != "POST" or path.endswith("/_batch") or not re.fullmatch(r"api/[^/]+/v1/rpc/[^/?]+", path):
+        raise ValueError("retry_idempotent_operation requires a POST to a Forge RPC")
+    if not isinstance(key, str) or len(key) > 200 or not key.strip() or key != key.strip():
+        raise ValueError("retry_idempotent_operation requires an idempotency_key")
+    if not isinstance(body, dict):
+        raise ValueError("retry_idempotent_operation requires a JSON object")
+    return deepcopy(body)
 
 
 def _headers(
@@ -375,6 +388,7 @@ class ForgeClient:
         headers: Mapping[str, str] | None = None,
         request_id: str | None = None,
         idempotency_key: str | None = None,
+        retry_idempotent_operation: bool = False,
         expect_json: bool = True,
         max_response_bytes: int | None = None,
     ) -> ForgeResponse[Any]:
@@ -389,6 +403,10 @@ class ForgeClient:
         if response_limit < 1024:
             raise ValueError("max_response_bytes must be at least 1024")
         effective_request_id = request_id or str(uuid.uuid4())
+        json_body = _operation_snapshot(normalized_method, normalized_path, idempotency_key, json_body, retry_idempotent_operation)
+        if retry_idempotent_operation:
+            params = deepcopy(params)
+            headers = dict(headers) if headers is not None else None
         attempt = 0
         while True:
             attempt += 1
@@ -433,7 +451,9 @@ class ForgeClient:
                     or files is not None
                     or attempt >= policy.max_attempts
                     or exc.status_code not in policy.retry_statuses
-                    or not policy.permits(normalized_method, idempotency_key=idempotency_key)
+                    or not policy.permits(
+                        normalized_method, idempotency_key=idempotency_key, retry_idempotent_operation=retry_idempotent_operation
+                    )
                 ):
                     raise
                 time.sleep(policy.delay(attempt, retry_after=exc.retry_after))
@@ -449,7 +469,9 @@ class ForgeClient:
                     policy is None
                     or files is not None
                     or attempt >= policy.max_attempts
-                    or not policy.permits(normalized_method, idempotency_key=idempotency_key)
+                    or not policy.permits(
+                        normalized_method, idempotency_key=idempotency_key, retry_idempotent_operation=retry_idempotent_operation
+                    )
                 ):
                     raise wrapped from exc
                 time.sleep(policy.delay(attempt))
@@ -498,10 +520,19 @@ class ForgeClient:
     def delete_item(self, project: str, resource: str, item_id: str):
         return self.request("DELETE", f"api/{_segment(project)}/v1/{_route(resource)}/{_segment(item_id)}")
 
-    def call_operation(self, project: str, operation: str, payload: Mapping[str, Any], *, idempotency_key: str | None = None):
+    def call_operation(
+        self,
+        project: str,
+        operation: str,
+        payload: Mapping[str, Any],
+        *,
+        idempotency_key: str | None = None,
+        retry_idempotent_operation: bool = False,
+    ):
         return self.request(
             "POST",
             f"api/{_segment(project)}/v1/rpc/{_segment(operation)}",
+            retry_idempotent_operation=retry_idempotent_operation,
             json_body=dict(payload),
             idempotency_key=idempotency_key,
         )
@@ -583,6 +614,7 @@ class AsyncForgeClient:
         headers: Mapping[str, str] | None = None,
         request_id: str | None = None,
         idempotency_key: str | None = None,
+        retry_idempotent_operation: bool = False,
         expect_json: bool = True,
         max_response_bytes: int | None = None,
     ) -> ForgeResponse[Any]:
@@ -597,6 +629,10 @@ class AsyncForgeClient:
         if response_limit < 1024:
             raise ValueError("max_response_bytes must be at least 1024")
         effective_request_id = request_id or str(uuid.uuid4())
+        json_body = _operation_snapshot(normalized_method, normalized_path, idempotency_key, json_body, retry_idempotent_operation)
+        if retry_idempotent_operation:
+            params = deepcopy(params)
+            headers = dict(headers) if headers is not None else None
         attempt = 0
         while True:
             attempt += 1
@@ -642,7 +678,9 @@ class AsyncForgeClient:
                     or files is not None
                     or attempt >= policy.max_attempts
                     or exc.status_code not in policy.retry_statuses
-                    or not policy.permits(normalized_method, idempotency_key=idempotency_key)
+                    or not policy.permits(
+                        normalized_method, idempotency_key=idempotency_key, retry_idempotent_operation=retry_idempotent_operation
+                    )
                 ):
                     raise
                 await asyncio.sleep(policy.delay(attempt, retry_after=exc.retry_after))
@@ -658,7 +696,9 @@ class AsyncForgeClient:
                     policy is None
                     or files is not None
                     or attempt >= policy.max_attempts
-                    or not policy.permits(normalized_method, idempotency_key=idempotency_key)
+                    or not policy.permits(
+                        normalized_method, idempotency_key=idempotency_key, retry_idempotent_operation=retry_idempotent_operation
+                    )
                 ):
                     raise wrapped from exc
                 await asyncio.sleep(policy.delay(attempt))
@@ -707,10 +747,19 @@ class AsyncForgeClient:
     async def delete_item(self, project: str, resource: str, item_id: str):
         return await self.request("DELETE", f"api/{_segment(project)}/v1/{_route(resource)}/{_segment(item_id)}")
 
-    async def call_operation(self, project: str, operation: str, payload: Mapping[str, Any], *, idempotency_key: str | None = None):
+    async def call_operation(
+        self,
+        project: str,
+        operation: str,
+        payload: Mapping[str, Any],
+        *,
+        idempotency_key: str | None = None,
+        retry_idempotent_operation: bool = False,
+    ):
         return await self.request(
             "POST",
             f"api/{_segment(project)}/v1/rpc/{_segment(operation)}",
+            retry_idempotent_operation=retry_idempotent_operation,
             json_body=dict(payload),
             idempotency_key=idempotency_key,
         )

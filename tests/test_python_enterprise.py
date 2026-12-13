@@ -57,8 +57,8 @@ def test_retry_policy_preserves_request_identity_and_observes_attempts() -> None
     assert [event.attempt for event in observed] == [1, 2]
 
 
-@pytest.mark.parametrize("idempotency_key,expected_calls", [(None, 1), ("order-42", 2)])
-def test_unsafe_request_retry_requires_idempotency_key(idempotency_key: str | None, expected_calls: int) -> None:
+@pytest.mark.parametrize("idempotency_key,expected_calls", [(None, 1), ("order-42", 1)])
+def test_key_alone_never_allows_unsafe_retry(idempotency_key: str | None, expected_calls: int) -> None:
     calls = 0
 
     def handler(_: httpx.Request) -> httpx.Response:
@@ -139,7 +139,7 @@ def test_cluster_never_fails_over_unsafe_request_without_idempotency_key() -> No
     assert calls == Counter(primary=1)
 
 
-def test_cluster_idempotent_failover_preserves_request_id() -> None:
+def test_cluster_read_failover_preserves_request_id() -> None:
     request_ids: list[str] = []
 
     def factory(endpoint: ForgeEndpoint) -> ForgeClient:
@@ -154,10 +154,8 @@ def test_cluster_idempotent_failover_preserves_request_id() -> None:
     endpoints = [ForgeEndpoint("primary", "https://primary.test"), ForgeEndpoint("secondary", "https://secondary.test")]
     with ForgeCluster(endpoints, client_factory=factory) as cluster:
         response = cluster.request(
-            "POST",
+            "GET",
             "api/demo/v1/jobs",
-            json_body={"name": "one"},
-            idempotency_key="job-one",
         )
 
     assert response.data == {"created": True}
@@ -239,6 +237,9 @@ def test_async_cluster_failover_bulk_and_operation() -> None:
             circuit_breaker=CircuitBreakerPolicy(failure_threshold=1, recovery_seconds=60),
             client_factory=factory,
         ) as cluster:
+            with pytest.raises(ForgeTransportError):
+                await cluster.call_operation("project one", "rebuild", {"scope": "all"}, idempotency_key="job-1")
+            assert calls == Counter(primary=1)
             response = await cluster.call_operation("project one", "rebuild", {"scope": "all"}, idempotency_key="job-1")
 
             async def value(index: int) -> int:
@@ -348,7 +349,8 @@ def test_retry_policy_validation_permits_and_delay(monkeypatch: pytest.MonkeyPat
     policy = RetryPolicy(backoff_seconds=1, max_backoff_seconds=3, jitter_ratio=0.5)
     assert policy.permits("GET", idempotency_key=None)
     assert not policy.permits("POST", idempotency_key=None)
-    assert policy.permits("POST", idempotency_key="job-1")
+    assert not policy.permits("POST", idempotency_key="job-1")
+    assert policy.permits("POST", idempotency_key="job-1", retry_idempotent_operation=True)
     assert policy.delay(1, retry_after="9") == 3
     assert policy.delay(1, retry_after="invalid") >= 0
     monkeypatch.setattr("json_api_forge.options.random.uniform", lambda _low, _high: 0.25)

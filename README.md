@@ -63,7 +63,9 @@ async def main():
 notes = asyncio.run(main())
 ```
 
-Bounded retries are opt-in. The retry/failover policy treats GET, HEAD, OPTIONS, PUT and DELETE as idempotent HTTP methods. Other methods, including POST/PATCH, need an explicit idempotency key before replay is permitted. The server endpoint must actually support idempotency; adding a header alone does not make arbitrary side effects replay-safe.
+With `RetryPolicy`, only GET, HEAD and OPTIONS retry by default. Clusters fail over only these reads. Existing callers relying on PUT, DELETE or keyed writes being replayed must now reconcile uncertain outcomes before resubmitting.
+
+For a POST RPC that you have verified commits all effects and its idempotency record in one SQL transaction, use `client.call_operation("demo", "transfer", payload, idempotency_key=command_id, retry_idempotent_operation=True)` with a retry policy. The async client takes the same arguments. This caller assertion requires the default Idempotency-Key header, a stable principal and one ledger behind the URL. The SDK snapshots the JSON object and reuses the request ID and key on that endpoint. It cannot discover the server configuration or deduplicate external effects. No mutation fails over to another endpoint. Multipart and atomic batches remain single attempt.
 
 JSON responses use Python integers and finite floating-point numbers. Non-standard `NaN`/`Infinity` constants, exponent values outside the supported finite float range (for example, `1e999`), and integers rejected by the interpreter's configured digit limit produce `ForgeHTTPError` with the original response status and request ID. Finite numbers and JSON `null` retain their usual Python values.
 

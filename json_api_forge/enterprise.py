@@ -16,6 +16,7 @@ from ._io import wait_owned
 from .client import AsyncForgeClient, ForgeClient, _route, _segment
 from .errors import ForgeClusterUnavailable, ForgeHTTPError, ForgeTransportError
 from .models import ForgeResponse
+from .options import SAFE_READ_METHODS
 
 T = TypeVar("T")
 
@@ -81,7 +82,7 @@ def _failover_permitted(method: str, options: Mapping[str, Any]) -> bool:
     if options.get("files") is not None:
         # Multipart bodies may contain consumed streams and cannot be safely replayed.
         return False
-    return method.upper() in {"GET", "HEAD", "OPTIONS", "PUT", "DELETE"} or bool(options.get("idempotency_key"))
+    return method.upper() in SAFE_READ_METHODS
 
 
 def _bounded_values(values: Iterable[T], maximum: int) -> list[T]:
