@@ -1996,6 +1996,8 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** binarycreator compatibility including historical ARM64 libtiff issue, explicit tool checks and portable fallback; verify actual setup.run.
 
+**Verification evidence:** Partial for 28.2 and 28.4. At 93c1989d21d02a5f79fc0431073601cf8120a9ae the official_releases directory returned HTTP 404 (Editor build 49164520900). On Linux x86_64, for each Linux x64/ARM64 RUN and macOS x64 DMG in .github/workflows/editor-build.yml, `curl -fsSL --proto '=https' --proto-redir '=https' "https://download.qt.io/archive/qt-installer-framework/4.8.1/$package" -o "$package"` followed by `sha256sum "$package"` matched all three original matrix digests. Native installations and upgrades remain unverified.
+
 ### 28.3 Qualify Windows installer
 
 **Implementation / acceptance:** Inno/QtIFW configured target, architecture and prerequisites, correct icon/shortcuts/uninstall, no unintended privilege escalation.
