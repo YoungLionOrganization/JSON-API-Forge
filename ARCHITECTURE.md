@@ -1898,6 +1898,8 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Import all public exports, py.typed, metadata and examples in isolated environment; no source-tree import leakage.
 
+**Verification evidence:** 9814c6692256addfd700bd7d316edad63ebaa8aa distributions, Debian 13 x86_64 CPython 3.13.5. Copied contract-tests/installed_sdk.py to a temporary directory outside the repository. Separate clean environments for wheel and sdist passed `python -I installed_sdk.py base`, `python -I -m mypy --strict --no-incremental installed_sdk.py`, then installation of the same artifact with [ddm], `pip check` and `python -I installed_sdk.py ddm`. All declared exports, installed location, metadata, py.typed, generic sync/async health and optional DDM response checks passed (mypy 1.20.2, HTTPX 0.29.0, YoungLion 0.1.2). Mock requests only. Other platforms and hosted CI pending.
+
 ### 26.4 Verify documentation examples
 
 **Implementation / acceptance:** Sync/async, pagination/batch/cluster/control plane and optional integration snippets parse/run in synthetic environment, env secrets only.
@@ -1970,6 +1972,8 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Linux x64/ARM64, Windows x64/ARM64, macOS Intel/Apple Silicon actual configured lanes, report skips/cancel separately.
 
+**Verification evidence:** Partial on 9814c6692256addfd700bd7d316edad63ebaa8aa, Linux x86_64. `python -m pytest -q tests` with HTTPX 0.29.0 passed 347 and skipped 4 per interpreter (CPython 3.10.22, 3.11.18, 3.12.14, 3.13.5, 3.14.10). CPython 3.12.14 with HTTPX 0.28.1 passed 141 retry, bulk and lifecycle tests against the installed wheel. macOS, Windows and ARM64 not tested locally.
+
 ### 27.4 Resolve current SDK workflow gap
 
 **Implementation / acceptance:** Build #22 Apple Silicon Python 3.14 cancelled and reproducible distribution job skipped; inspect job cause before claiming release-ready, other jobs succeeded.
@@ -2007,6 +2011,8 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 ### 28.2 Qualify reproducible distributions
 
 **Implementation / acceptance:** Two wheels byte-identical and sdist payload comparison, py3-none-any, twine check, metadata and source bundle/checksums; current job skipped.
+
+**Verification evidence:** Partial on 9814c6692256addfd700bd7d316edad63ebaa8aa. Linux x86_64 CPython 3.13.5, SOURCE_DATE_EPOCH from git, two `python -m build --installer uv` runs from a clean archive. Wheel cmp, sdist payload and metadata checks from python-library.yml and twine check passed. Local py3-none-any wheel SHA-256 was 148f254827edb7d1d72e38d581b2d02888ada0f391ea64f65355531604c48ec0. This does not verify a release bundle or hosted packaging job.
 
 ### 28.3 Validate artifact provenance
 

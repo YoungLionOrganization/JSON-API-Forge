@@ -308,14 +308,27 @@ jobs:
           mkdir dist
           cp build-first/* dist/
           python -m twine check dist/*
-      - name: Install wheel outside the checkout
+      - name: Check installed wheel and sdist APIs outside the checkout
         shell: bash
         run: |
-          python -m venv "${{ runner.temp }}/forge-sdk-wheel"
-          "${{ runner.temp }}/forge-sdk-wheel/bin/python" -m pip install dist/*.whl
-          cd "${{ runner.temp }}"
-          "${{ runner.temp }}/forge-sdk-wheel/bin/python" -c "import json_api_forge; assert json_api_forge.__version__ == '0.5.2'"
-          "${{ runner.temp }}/forge-sdk-wheel/bin/python" -c "from json_api_forge import EditorControlPlaneClient, AsyncEditorControlPlaneClient; assert EditorControlPlaneClient and AsyncEditorControlPlaneClient"
+          set -euo pipefail
+          probe="$(mktemp -d)"
+          cp contract-tests/installed_sdk.py "$probe/"
+          for artifact in "$PWD"/dist/*.whl "$PWD"/dist/*.tar.gz; do
+            env_dir="$(mktemp -d)"
+            python -m venv "$env_dir"
+            interpreter="$env_dir/bin/python"
+            (
+              cd "$probe"
+              "$interpreter" -m pip install "$artifact"
+              "$interpreter" -I installed_sdk.py base
+              "$interpreter" -m pip install "mypy>=1.15,<2"
+              "$interpreter" -I -m mypy --strict --no-incremental installed_sdk.py
+              "$interpreter" -m pip install "$artifact[ddm]"
+              "$interpreter" -m pip check
+              "$interpreter" -I installed_sdk.py ddm
+            )
+          done
       - name: Assemble the manual PyPI/release handoff
         shell: bash
         run: |
