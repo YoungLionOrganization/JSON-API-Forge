@@ -992,8 +992,23 @@ void MainWindow::saveDocument()
     }
     const auto target = QDir(m_currentProjectPath).filePath(m_currentDocument);
     QString error;
-    if (!DocumentCodec::saveAtomically(target, bytes, &error)) {
-        QMessageBox::critical(this, QStringLiteral("Save failed"), error);
+    if (!DocumentCodec::saveRevision(target, bytes, m_currentSha256, error)) {
+        QMessageBox dialog(QMessageBox::Warning, QStringLiteral("Document not saved"), error, QMessageBox::Cancel, this);
+        dialog.setInformativeText(QStringLiteral("Keep editing or save your changes to a new file. The original stays open."));
+        auto *copy = dialog.addButton(QStringLiteral("Save a copy…"), QMessageBox::ActionRole);
+        dialog.setDefaultButton(QMessageBox::Cancel);
+        dialog.exec();
+        if (dialog.clickedButton() == copy) {
+            const auto destination = QFileDialog::getSaveFileName(this, QStringLiteral("Save to a new file"), target,
+                                                                  QString(), nullptr, QFileDialog::DontConfirmOverwrite);
+            if (!destination.isEmpty()) {
+                if (!DocumentCodec::saveRevision(destination, bytes, QStringLiteral("new"), error)) {
+                    QMessageBox::warning(this, QStringLiteral("Copy not saved"), error);
+                } else {
+                    showStatusMessage(QStringLiteral("Saved a copy. The original still has unsaved edits."), 8000);
+                }
+            }
+        }
         return;
     }
     m_currentSha256 = DocumentCodec::sha256(bytes);
@@ -1001,7 +1016,7 @@ void MainWindow::saveDocument()
     if (m_currentDocument.startsWith(QStringLiteral("graphs/"))) {
         populateLocalDocuments(m_currentProjectPath);
     }
-    showStatusMessage(QStringLiteral("Saved and fsync-committed %1").arg(m_currentDocument));
+    showStatusMessage(QStringLiteral("Saved %1").arg(m_currentDocument));
 }
 
 void MainWindow::validateProject()

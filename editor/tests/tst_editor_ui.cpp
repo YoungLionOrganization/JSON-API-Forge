@@ -164,6 +164,7 @@ private slots:
     void credentialHeaderParsingPreservesTokenCase_data();
     void credentialHeaderParsingPreservesTokenCase();
     void disconnectRevokesSession();
+    void localSaveChecksRevision();
     void invalidLocalInputPreservesDocument();
     void duplicateMembersKeepOriginalCode();
     void repeatedVisualModePreservesEdits();
@@ -324,6 +325,52 @@ void EditorUiTests::disconnectRevokesSession()
     QCOMPARE(requestHeader(server.requests.first(), QByteArray("Authorization")), QByteArray("Bearer ") + TestSession);
     QVERIFY(!window.m_api->isConfigured());
     QVERIFY(window.m_disconnectButton->isHidden());
+}
+
+void EditorUiTests::localSaveChecksRevision()
+{
+    QTemporaryDir project;
+    QVERIFY(project.isValid());
+    const auto name = QStringLiteral("app.json");
+    const auto path = project.filePath(name);
+    const QByteArray original(R"({"name":"one"})");
+    const QByteArray external(R"({"name":"two"})");
+    const QString edited = QStringLiteral(R"({"name":"our change"})");
+    MainWindow window(nullptr, false);
+    window.m_currentProjectPath = project.path();
+    window.loadDocument(name, original, DocumentCodec::sha256(original));
+    window.m_codeEditor->setPlainText(edited);
+    QVERIFY(DocumentCodec::saveAtomically(path, external, nullptr));
+    QTimer timer;
+    int warnings = 0;
+    connect(&timer, &QTimer::timeout, &window, [&] {
+        if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+            ++warnings;
+            box->reject();
+        }
+    });
+    timer.start(10);
+    window.saveDocument();
+    QByteArray disk;
+    QString error;
+    QVERIFY(DocumentCodec::readLocal(path, disk, error));
+    QCOMPARE(disk, external);
+    QCOMPARE(warnings, 1);
+    QVERIFY(window.m_dirty);
+    QCOMPARE(window.m_currentSha256, DocumentCodec::sha256(original));
+    QCOMPARE(window.m_codeEditor->toPlainText(), edited);
+    QVERIFY(QFile::remove(path));
+    window.saveDocument();
+    QCOMPARE(warnings, 2);
+    QVERIFY(!QFileInfo::exists(path));
+    QVERIFY(window.m_dirty);
+    QVERIFY(DocumentCodec::saveAtomically(path, original, nullptr));
+    window.saveDocument();
+    QCOMPARE(warnings, 2);
+    QVERIFY(!window.m_dirty);
+    QVERIFY(DocumentCodec::readLocal(path, disk, error));
+    QCOMPARE(disk, edited.toUtf8());
+    QCOMPARE(window.m_currentSha256, DocumentCodec::sha256(disk));
 }
 
 void EditorUiTests::invalidLocalInputPreservesDocument()

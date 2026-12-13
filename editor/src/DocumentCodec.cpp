@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonParseError>
+#include <QLockFile>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
@@ -167,21 +168,70 @@ bool DocumentCodec::isSafeDocumentPath(const QString &path, bool allowHooks)
         && HookNamePattern.match(parts.at(1)).hasMatch();
 }
 
-bool DocumentCodec::saveAtomically(const QString &path, const QByteArray &bytes, QString *errorMessage)
+namespace {
+bool writeDocument(const QString &path, const QByteArray &bytes, const QString *expected, QString &error)
 {
     QSaveFile file(path);
     file.setDirectWriteFallback(false);
-    if (!file.open(QIODevice::WriteOnly)) {
-        if (errorMessage != nullptr) {
-            *errorMessage = file.errorString();
-        }
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size()) {
+        error = file.errorString();
         return false;
     }
-    if (file.write(bytes) != bytes.size() || !file.commit()) {
-        if (errorMessage != nullptr) {
-            *errorMessage = file.errorString();
+    // Check after staging to keep the interval before replacement short.
+    if (expected != nullptr) {
+        const QFileInfo target(path);
+        if (target.isSymLink()) {
+            error = QStringLiteral("The document is now a symbolic link.");
+            return false;
         }
+        if (*expected == QStringLiteral("new")) {
+            if (target.exists()) {
+                error = QStringLiteral("A file already exists at this location.");
+                return false;
+            }
+        } else {
+            if (!target.exists()) {
+                error = QStringLiteral("The document was moved or deleted.");
+                return false;
+            }
+            QByteArray current;
+            if (!DocumentCodec::readLocal(path, current, error)) {
+                return false;
+            }
+            if (DocumentCodec::sha256(current) != *expected) {
+                error = QStringLiteral("The document changed on disk since you opened it.");
+                return false;
+            }
+        }
+    }
+    if (!file.commit()) {
+        error = file.errorString();
         return false;
     }
     return true;
+}
+} // namespace
+
+bool DocumentCodec::saveRevision(const QString &path, const QByteArray &bytes, const QString &expected, QString &error)
+{
+    if (expected.isEmpty() || QFileInfo(path).isSymLink()) {
+        error = QStringLiteral("Cannot verify the original document at this location.");
+        return false;
+    }
+    QLockFile lock(path + QStringLiteral(".forge.lock"));
+    if (!lock.tryLock(0)) {
+        error = QStringLiteral("Cannot lock this document for saving. Check permissions or retry after other saves finish.");
+        return false;
+    }
+    return writeDocument(path, bytes, &expected, error);
+}
+
+bool DocumentCodec::saveAtomically(const QString &path, const QByteArray &bytes, QString *errorMessage)
+{
+    QString error;
+    const bool saved = writeDocument(path, bytes, nullptr, error);
+    if (!saved && errorMessage != nullptr) {
+        *errorMessage = error;
+    }
+    return saved;
 }

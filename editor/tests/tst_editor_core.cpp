@@ -55,6 +55,7 @@ private slots:
     void jsonObjectsOnly();
     void documentPathPolicy();
     void localDocumentByteBoundary();
+    void conditionalLocalSave();
     void atomicSaveAndDigest();
     void serverUrlPolicy();
     void tokenPolicy();
@@ -237,6 +238,28 @@ void EditorCoreTests::localDocumentByteBoundary()
     QVERIFY(!DocumentCodec::readLocal(path, loaded, error));
     QCOMPARE(loaded, content);
     QVERIFY(error.contains(QStringLiteral("16 MiB")));
+}
+
+void EditorCoreTests::conditionalLocalSave()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = directory.filePath(QStringLiteral("document.json"));
+    const auto fresh = QStringLiteral("new");
+    const QByteArray original("first");
+    const QByteArray changed("other");
+    QString error;
+    QVERIFY(DocumentCodec::saveRevision(path, original, fresh, error));
+    QVERIFY(!DocumentCodec::saveRevision(path, changed, fresh, error));
+    QVERIFY(!DocumentCodec::saveRevision(path, changed, QString(), error));
+    QByteArray stored;
+    QVERIFY(DocumentCodec::readLocal(path, stored, error));
+    QCOMPARE(stored, original);
+    const auto revision = DocumentCodec::sha256(original);
+    QVERIFY(DocumentCodec::saveRevision(path, changed, revision, error));
+    QVERIFY(!DocumentCodec::saveRevision(path, original, revision, error));
+    QVERIFY(DocumentCodec::readLocal(path, stored, error));
+    QCOMPARE(stored, changed);
 }
 
 void EditorCoreTests::atomicSaveAndDigest()

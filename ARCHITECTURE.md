@@ -130,6 +130,8 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/Editor/edit
 
 Static-review finding: reproduce and validate before changing behavior. Priority is engineering impact, not CVSS.
 
+**Verification evidence:** Partial for 2.3, 2.7 and 4.3. Linux x86_64 Qt 6.8.3 offscreen, cb4ff484cac8d34b593f3a5483b8b3cb0a9de4bf plus DocumentCodec and MainWindow. localSaveChecksRevision reproduced an external edit being overwritten. After the change, `ctest --test-dir build --output-on-failure` passed both suites (34 core, 61 UI passed and liveServerContract passed separately against main 9154584). Temporary file tests covered changed, removed, restored and newly occupied paths, preserving dirty edits on conflict. The check is optimistic for non-cooperating writers. Native copy dialog, notifications, merge and other OS lanes remain open.
+
 ### 2.8 Bound local document loading before allocating buffers
 
 **Implementation / acceptance:** Define local byte and parse budgets, inspect size and use bounded reads; retain previous editor content if opening fails.
