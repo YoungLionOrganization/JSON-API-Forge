@@ -95,6 +95,7 @@ jobs:
           ruff check json_api_forge tests contract-tests scripts
           python -m compileall -q json_api_forge tests contract-tests scripts
           python scripts/check_manifest.py
+          python scripts/sync_roadmap_refs.py --check
           python -m pip check
           bandit -q -ll -r json_api_forge
           pip-audit --local --skip-editable
