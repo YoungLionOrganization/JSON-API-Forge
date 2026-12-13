@@ -80,3 +80,31 @@ async def test_cancellation_during_retry_after_never_dispatches_again(monkeypatc
         with pytest.raises(asyncio.CancelledError):
             await pending
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("field", ["backoff_seconds", "max_backoff_seconds", "multiplier", "jitter_ratio"])
+@pytest.mark.parametrize("value", [True, False, float("nan"), float("inf"), "1", 10**500])
+def test_invalid_delay_options_raise_value_error(field, value):
+    with pytest.raises(ValueError):
+        RetryPolicy(**{field: value})
+
+
+@pytest.mark.parametrize("value", [True, False, 2.5, 0, 11, 10**500])
+def test_invalid_attempt_count(value):
+    with pytest.raises(ValueError):
+        RetryPolicy(max_attempts=value)
+
+
+def test_policy_snapshots_statuses_and_caps_jitter(monkeypatch):
+    statuses = {429}
+    policy = RetryPolicy(max_attempts=10, backoff_seconds=0.5, max_backoff_seconds=60, jitter_ratio=1, retry_statuses=statuses)
+    statuses.add(500)
+    assert policy.retry_statuses == frozenset({429})
+    monkeypatch.setattr("json_api_forge.options.random.uniform", lambda low, high: high)
+    assert policy.delay(10) == 60
+    with pytest.raises(ValueError):
+        policy.delay(10**100)
+    with pytest.raises(ValueError):
+        RetryPolicy(retry_statuses=None)
+    with pytest.raises(ValueError):
+        RetryPolicy(utc_clock=None)

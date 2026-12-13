@@ -434,6 +434,8 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** RetryPolicy max_attempts 1–10, finite backoff 0–60s and bounded jitter/status codes, validate bool/fraction/extreme values.
 
+**Verification evidence:** 7f6e6e8377b1b98c0b8315f5bd219b20010ded64 plus options.py. Linux x86_64, CPython 3.13.5. Fifteen timing option cases initially failed. `pytest -q --cov=json_api_forge --cov-report=json` passed 341, skipped 4. tests/test_retry_timing.py verifies rejection of bool, fractional attempts, extreme integers and nonfinite delays, immutable statuses and capped positive jitter. Policy validation does not enforce an end-to-end deadline.
+
 ### 7.2 Define end-to-end deadline
 
 **Implementation / acceptance:** Monotonic deadline across attempts, pool wait, response read and backoff; propagate remaining time, async cancel interrupts wait.
@@ -465,6 +467,8 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 ### 7.7 Test retries with controlled clock
 
 **Implementation / acceptance:** Deterministic backoff, numeric/date Retry-After, cancellation and attempt cap; no real sleep-heavy flaky tests.
+
+**Verification evidence:** See 7.8 for the controlled UTC clock, mocked sleep, revision and cancellation result. The attempt ceiling was also exercised by tests/test_mutation_replay.py in the 7.1 full-suite run.
 
 ### 7.8 Honor HTTP-date Retry-After values
 

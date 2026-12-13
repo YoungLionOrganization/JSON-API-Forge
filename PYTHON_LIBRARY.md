@@ -21,6 +21,8 @@ All response objects expose the decoded data, HTTP status, server request ID, id
 
 With `RetryPolicy`, only GET, HEAD and OPTIONS retry by default. Clusters fail over only these reads. Existing callers relying on PUT, DELETE or keyed writes being replayed must now reconcile uncertain outcomes before resubmitting.
 
+Use integer attempt numbers from 1 to 10, numeric delays from 0 to 60 seconds, a multiplier from 1 to 10 and a jitter ratio from 0 to 1. Booleans and nonfinite values are rejected. The policy takes an immutable snapshot of configured HTTP error statuses (400–599).
+
 For retryable statuses, `Retry-After` accepts seconds or an HTTP date. Past dates give zero delay, future dates and numeric delays are capped by `max_backoff_seconds`, and malformed values fall back to exponential backoff with configured jitter. The optional `RetryPolicy(utc_clock=...)` callable must return a timezone-aware datetime. The default uses UTC. This cap applies per wait, not across the entire request.
 
 Eligible requests can retry HTTPX timeouts (including pool waits), connection, read and write failures. A chained SSL error, a protocol or proxy error, a decoding error or an unclassified transport failure stops the request without retry or cluster failover. Custom transports should preserve the underlying exception chain. These rules apply to transport errors independently of the HTTP status policy.

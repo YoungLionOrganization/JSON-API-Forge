@@ -30,18 +30,23 @@ class RetryPolicy:
     def __post_init__(self) -> None:
         if type(self.max_attempts) is not int or not 1 <= self.max_attempts <= 10:
             raise ValueError("max_attempts must be between 1 and 10")
-        if (
-            not math.isfinite(self.backoff_seconds)
-            or not math.isfinite(self.max_backoff_seconds)
-            or not 0 <= self.backoff_seconds <= self.max_backoff_seconds <= 60
-        ):
+        if not callable(self.utc_clock):
+            raise ValueError("utc_clock must be callable")
+        for value in (self.backoff_seconds, self.max_backoff_seconds, self.multiplier, self.jitter_ratio):
+            if type(value) not in (int, float):
+                raise ValueError("retry timing options must be numeric")
+        if not 0 <= self.backoff_seconds <= self.max_backoff_seconds <= 60:
             raise ValueError("retry backoff values are invalid")
-        if not math.isfinite(self.multiplier) or not 1 <= self.multiplier <= 10:
+        if not 1 <= self.multiplier <= 10:
             raise ValueError("multiplier must be between 1 and 10")
-        if not math.isfinite(self.jitter_ratio) or not 0 <= self.jitter_ratio <= 1:
+        if not 0 <= self.jitter_ratio <= 1:
             raise ValueError("jitter_ratio must be between 0 and 1")
+        if not isinstance(self.retry_statuses, (set, frozenset, tuple, list)):
+            raise ValueError("retry_statuses must be a collection of status codes")
         if any(type(status) is not int or status < 400 or status > 599 for status in self.retry_statuses):
             raise ValueError("retry_statuses must contain HTTP error status codes")
+
+        object.__setattr__(self, "retry_statuses", frozenset(self.retry_statuses))
 
     def permits(self, method: str, *, idempotency_key: str | None, retry_idempotent_operation: bool = False) -> bool:
         return method.upper() in SAFE_READ_METHODS or (
@@ -49,6 +54,8 @@ class RetryPolicy:
         )
 
     def delay(self, failed_attempt: int, *, retry_after: str | None = None) -> float:
+        if type(failed_attempt) is not int or not 1 <= failed_attempt <= 10:
+            raise ValueError("failed_attempt must be between 1 and 10")
         if retry_after is not None:
             try:
                 parsed = float(retry_after)
@@ -64,7 +71,7 @@ class RetryPolicy:
                     parsed = max(0.0, (when - self.utc_clock()).total_seconds())
             if math.isfinite(parsed) and parsed >= 0:
                 return min(parsed, self.max_backoff_seconds)
-        base = min(self.backoff_seconds * (self.multiplier ** max(0, failed_attempt - 1)), self.max_backoff_seconds)
+        base = min(self.backoff_seconds * (self.multiplier ** (failed_attempt - 1)), self.max_backoff_seconds)
         if not base or not self.jitter_ratio:
             return base
         return min(self.max_backoff_seconds, max(0.0, base + random.uniform(-base * self.jitter_ratio, base * self.jitter_ratio)))
