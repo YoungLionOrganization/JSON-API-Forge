@@ -486,6 +486,8 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-libr
 
 Static review: confirm behavior before implementation. Priority is an engineering impact estimate, not CVSS.
 
+**Verification evidence:** 7.7 and partial 7.8 at 8b93670c6ca23bcbcf6f0a2b3268f70cd081f1c6 plus options.py. Linux x86_64 CPython 3.13.5 HTTPX 0.29.0. Before this change a distant HTTP date used the one-second fallback instead of the five-second cap. `pytest -q tests/test_retry_timing.py` passed 15 fixed-clock and mock transport tests for date formats, bounds, fallback, sync/async request identity and cancellation before redispatch. Full SDK coverage run passed 310, skipped 4. Total request deadlines and CI remain pending.
+
 ### 7.9 Enforce an end-to-end retry deadline
 
 **Implementation / acceptance:** Expose a total monotonic deadline shared by attempts and backoff for both sync and async clients.

@@ -2,9 +2,16 @@ from __future__ import annotations
 
 import math
 import random
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 
 SAFE_READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,6 +24,8 @@ class RetryPolicy:
     multiplier: float = 2.0
     jitter_ratio: float = 0.15
     retry_statuses: frozenset[int] = field(default_factory=lambda: frozenset({408, 425, 429, 502, 503, 504}))
+
+    utc_clock: Callable[[], datetime] = field(default=_utc_now, kw_only=True, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if type(self.max_attempts) is not int or not 1 <= self.max_attempts <= 10:
@@ -44,7 +53,15 @@ class RetryPolicy:
             try:
                 parsed = float(retry_after)
             except ValueError:
-                parsed = -1
+                try:
+                    when = parsedate_to_datetime(retry_after)
+                except (TypeError, ValueError, OverflowError, IndexError):
+                    parsed = -1
+                else:
+                    # The obsolete HTTP asctime form has no time zone.
+                    if when.tzinfo is None:
+                        when = when.replace(tzinfo=timezone.utc)
+                    parsed = max(0.0, (when - self.utc_clock()).total_seconds())
             if math.isfinite(parsed) and parsed >= 0:
                 return min(parsed, self.max_backoff_seconds)
         base = min(self.backoff_seconds * (self.multiplier ** max(0, failed_attempt - 1)), self.max_backoff_seconds)
