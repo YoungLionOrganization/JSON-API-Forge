@@ -42,7 +42,9 @@ Primary references: [source architecture](docs/01-Architecture.md), [config](doc
 
 **Priority:** P0. **Ownership / inspect:** framework/config.py; framework/settings.py; framework/validation.py; framework/schema.py; framework/routers/project.py; schemas; docs/02-Configuration-Reference.md; docs/36-Configuration-Merge-Semantics.md.
 
-**Contract:** Configuration and route resolution must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Configuration compiler is the sole gate to route assembly: typed manifest, ordered fragments, path and prefix identity, canonical schema and validation before any live swap.
+
+**Dependencies:** None; feeds 2, 4, 5–11 and 20.
 
 ### 1.1 Resolve overlapping prefixes
 
@@ -82,17 +84,23 @@ Primary references: [source architecture](docs/01-Architecture.md), [config](doc
 
 ### 1.10 Provide configuration provenance for merged values
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#72](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/72) — [Main][P2] Provide configuration provenance for merged values. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#72](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/72) — [Main][P2] Provide configuration provenance for merged values. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Deep merges make production configuration mistakes difficult to diagnose when multiple fragments contribute conflicting values.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/config.py#L98-L115
+
 **Required verification:**
 
 - Verify source attribution for nested merges, arrays and environment values without revealing secrets.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ### 1.11 Document current config limits
 
@@ -104,7 +112,9 @@ Deep merges make production configuration mistakes difficult to diagnose when mu
 
 **Priority:** P0. **Ownership / inspect:** framework/runtime.py; framework/factory.py; framework/db.py; framework/mongo.py; framework/cache.py; tests/test_db_registry_rollback.py; tests/test_night_resilience.py.
 
-**Contract:** Runtime ownership and startup rollback must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Factory owns process resources and runtime owns project services. Every successful allocation has an owner and a reverse-order, cancellation-safe disposal path.
+
+**Dependencies:** 1; feeds 4, 5, 8, 13, 16–18.
 
 ### 2.1 Account for each allocated service
 
@@ -136,17 +146,23 @@ Deep merges make production configuration mistakes difficult to diagnose when mu
 
 ### 2.8 Isolate project startup failure from cancellation cleanup
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#67](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/67) — [Main][P2] Isolate project startup failure from cancellation cleanup. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#67](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/67) — [Main][P2] Isolate project startup failure from cancellation cleanup. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Runtime startup and teardown own several backend resources; partial initialization must remain cancellation-safe.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/runtime.py#L67-L150
+
 **Required verification:**
 
 - Cancel startup at each backend boundary and assert engines, caches and hubs close exactly once.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ### 2.9 Document service ownership
 
@@ -158,7 +174,9 @@ Runtime startup and teardown own several backend resources; partial initializati
 
 **Priority:** P0. **Ownership / inspect:** framework/operations.py; framework/db.py; framework/crud.py; framework/api_models.py; docs/17-Transactions-Idempotency-and-Consistency.md; tests/test_idempotency_json_types.py.
 
-**Contract:** Write consistency and idempotency must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Protected SQL mutation and replay ledger share one transaction; replay eligibility is explicit per operation, not inferred from HTTP method or request ID.
+
+**Dependencies:** 5, 7, 9, 10, 11; required by 26.
 
 ### 3.1 Repeat protected operation once
 
@@ -202,7 +220,9 @@ Runtime startup and teardown own several backend resources; partial initializati
 
 **Priority:** P0. **Ownership / inspect:** framework/reload.py; framework/factory.py; framework/runtime.py; docs/44-Development-Reload-and-App-Isolation.md; tests/test_v051_reload.py.
 
-**Contract:** Application generations and live reload must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Live reload replaces validated generations atomically while preserving unchanged projects; active responses lease retired runtime until bounded drain.
+
+**Dependencies:** 1, 2; interacts with 10–13, 17, 24.
 
 ### 4.1 Document current live app boundary
 
@@ -232,63 +252,89 @@ Runtime startup and teardown own several backend resources; partial initializati
 
 **Implementation / acceptance:** Distinguish permanent validation failures from transient dependencies; retry with backoff, cap retries and expose last attempt.
 
-**Reported issue:** [#39](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/39) — [Main][P2] Reload transient failures need bounded retry. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#39](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/39) — [Main][P2] Reload transient failures need bounded retry. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 reload_now marks a failed signature observed; a transient startup outage can leave a corrected configuration unapplied indefinitely.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/reload.py#L117-L187
+
 **Required verification:**
 
 - Simulate unavailable DB recovering without another file change; verify old generation remains active until successful swap.
+- Add regression tests and document behavior/configuration where applicable.
+- Keep unrelated changes out of the PR; run component CI.
+
+This is a static-review finding; reproduce and confirm scope before changing behavior. Do not treat the priority as a verified CVSS rating.
 
 ### 4.8 Bound retired-generation drain time
 
 **Implementation / acceptance:** Introduce an explicit drain deadline, cooperative stream termination and drain metrics without interrupting ordinary in-flight requests.
 
-**Reported issue:** [#40](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/40) — [Main][P2] Bound retired-generation drain time. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#40](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/40) — [Main][P2] Bound retired-generation drain time. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Long-lived requests can fill the two retired-generation slots and prevent future reloads.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/reload.py#L106-L130
+
 **Required verification:**
 
 - Hold two streaming generations open, request a third reload and verify bounded documented behavior.
+- Add regression tests and document behavior/configuration where applicable.
+- Keep unrelated changes out of the PR; run component CI.
+
+This is a static-review finding; reproduce and confirm scope before changing behavior. Do not treat the priority as a verified CVSS rating.
 
 ### 4.9 Recover from retired-generation disposal errors
 
 **Implementation / acceptance:** Isolate disposal failures, report them and allow clean generations to continue.
 
-**Reported issue:** [#41](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/41) — [Main][P2] Recover from retired-generation disposal errors. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#41](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/41) — [Main][P2] Recover from retired-generation disposal errors. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 task.result() is evaluated before the candidate exception handler; teardown failure can interrupt subsequent reload processing.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/reload.py#L117-L130
+
 **Required verification:**
 
 - Inject an exception from retired close; assert watcher survives and next valid config applies.
+- Add regression tests and document behavior/configuration where applicable.
+- Keep unrelated changes out of the PR; run component CI.
+
+This is a static-review finding; reproduce and confirm scope before changing behavior. Do not treat the priority as a verified CVSS rating.
 
 ### 4.10 Coordinate configuration generations across workers
 
 **Implementation / acceptance:** Add an optional shared generation/ack protocol and readiness signal for inconsistent workers.
 
-**Reported issue:** [#42](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/42) — [Main][P2] Coordinate configuration generations across workers. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#42](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/42) — [Main][P2] Coordinate configuration generations across workers. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Process-local reload state cannot guarantee all workers serve the same configuration generation.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/reload.py
+
 **Required verification:**
 
 - Run two workers with staggered reload; verify generation divergence is observable and reconciled.
+- Add regression tests and document behavior/configuration where applicable.
+- Keep unrelated changes out of the PR; run component CI.
+
+This is a static-review finding; reproduce and confirm scope before changing behavior. Do not treat the priority as a verified CVSS rating.
 
 ## 5.0 SQL engine registry and pool lifecycle
 
 **Priority:** P0. **Ownership / inspect:** framework/db.py; framework/runtime.py; framework/settings.py; docs/04-Databases.md; tests/test_db_registry_rollback.py; tests/test_v04_crud_db_helpers.py.
 
-**Contract:** SQL engine registry and pool lifecycle must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** SQL registry owns configured async engines/pools and reflection; aliases, shared tables and driver behavior are explicit and validated before serving.
+
+**Dependencies:** 1, 2, 6; feeds 3, 7, 9, 20.
 
 ### 5.1 Validate database alias ownership
 
@@ -318,49 +364,69 @@ Process-local reload state cannot guarantee all workers serve the same configura
 
 **Implementation / acceptance:** Validate actual key uniqueness, cursor determinism and compatible types; fail startup with actionable errors.
 
-**Reported issue:** [#44](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/44) — [Main][P1] Validate reflected primary key and cursor semantics. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#44](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/44) — [Main][P1] Validate reflected primary key and cursor semantics. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Contract checks verify column names, not uniqueness or nullability of configured identity and cursor columns.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/db.py#L98-L132
+
 **Required verification:**
 
 - Use nonunique, nullable and incompatible reflected columns; assert rejection or documented supported composite ordering.
+- Add regression tests and document behavior/configuration where applicable.
+- Keep unrelated changes out of the PR; run component CI.
+
+This is a static-review finding; reproduce and confirm scope before changing behavior. Do not treat the priority as a verified CVSS rating.
 
 ### 5.8 Reject conflicting declarations for shared SQL tables
 
 **Implementation / acceptance:** Compare declarations for shared alias/table before creation; disallow incompatible types and constraints.
 
-**Reported issue:** [#45](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/45) — [Main][P2] Reject conflicting declarations for shared SQL tables. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#45](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/45) — [Main][P2] Reject conflicting declarations for shared SQL tables. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 extend_existing permits multiple resource declarations to alter one in-memory table model.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/db.py#L72-L85
+
 **Required verification:**
 
 - Configure two resources sharing one table with conflicting definitions; verify deterministic validation and no partial DDL.
+- Add regression tests and document behavior/configuration where applicable.
+- Keep unrelated changes out of the PR; run component CI.
+
+This is a static-review finding; reproduce and confirm scope before changing behavior. Do not treat the priority as a verified CVSS rating.
 
 ### 5.9 Provide database pool saturation telemetry
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#85](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/85) — [Main][P2] Provide database pool saturation telemetry. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#85](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/85) — [Main][P2] Provide database pool saturation telemetry. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Pool sizes/timeouts are configurable but operators need actionable pool wait and exhaustion telemetry.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/db.py#L63-L69
+
 **Required verification:**
 
 - Saturate a small pool; confirm metrics distinguish pool pressure from query latency.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ## 6.0 Schema lifecycle and migrations
 
 **Priority:** P0. **Ownership / inspect:** framework/db.py; framework/schema.py; framework/cli.py; framework/doctor.py; docs/30-Database-Schema-Lifecycle-and-Migrations.md; tests/test_schema_drift_contract.py.
 
-**Contract:** Schema lifecycle and migrations must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Schema lifecycle separates validation from authorized migration. Detect drift and incompatible shared tables before accepting traffic; never improvise destructive DDL.
+
+**Dependencies:** 1, 5; feeds 3, 7, 9, 28.
 
 ### 6.1 Separate create validate and migration authority
 
@@ -390,21 +456,29 @@ Pool sizes/timeouts are configurable but operators need actionable pool wait and
 
 **Implementation / acceptance:** Provide a read-only drift report and deployment gate for column type, nullability and constraints; never auto-drop data.
 
-**Reported issue:** [#46](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/46) — [Main][P2] Plan and verify database schema drift. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#46](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/46) — [Main][P2] Plan and verify database schema drift. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 create_all does not migrate an existing schema; current resource contract is not a migration plan.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/db.py#L133-L177
+
 **Required verification:**
 
 - Test existing tables with missing and incompatible columns on SQLite and PostgreSQL.
+- Add regression tests and document behavior/configuration where applicable.
+- Keep unrelated changes out of the PR; run component CI.
+
+This is a static-review finding; reproduce and confirm scope before changing behavior. Do not treat the priority as a verified CVSS rating.
 
 ## 7.0 CRUD resource and query semantics
 
 **Priority:** P0. **Ownership / inspect:** framework/crud.py; framework/api_models.py; framework/routers/project.py; docs/29-Row-Ownership-and-Authorization.md; docs/32-API-Semantics-and-HTTP-Contracts.md.
 
-**Contract:** CRUD resource and query semantics must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** CRUD exposes only declared resource fields/actions; filters, ordering, ownership, writes and batch operations share typed bounded contracts.
+
+**Dependencies:** 1, 5, 6, 10, 11; feeds 3, 26.
 
 ### 7.1 Bind resources to declared tables
 
@@ -438,7 +512,9 @@ create_all does not migrate an existing schema; current resource contract is not
 
 **Priority:** P0. **Ownership / inspect:** framework/mongo.py; framework/runtime.py; docs/15-MongoDB.md; tests/test_v04_boundaries_and_runtime.py.
 
-**Contract:** MongoDB resource contract must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Mongo uses declared collections, bounded queries and explicit BSON fidelity; no promise SQL ledger or dialect behavior automatically transfers.
+
+**Dependencies:** 1, 2, 10, 11; 3 consistency limits.
 
 ### 8.1 Define configured collection scope
 
@@ -462,79 +538,111 @@ create_all does not migrate an existing schema; current resource contract is not
 
 ### 8.6 Validate Mongo resource indexes before serving traffic
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#54](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/54) — [Main][P2] Validate Mongo resource indexes before serving traffic. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#54](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/54) — [Main][P2] Validate Mongo resource indexes before serving traffic. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Mongo startup needs a contract for tenant/owner filters, uniqueness and declared sort indexes; unindexed production queries may degrade the service.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/mongo.py#L35-L74
+
 **Required verification:**
 
 - Test missing compound index and unique constraint against a real Mongo instance.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ### 8.7 Bound Mongo deep-offset query cost
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#55](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/55) — [Main][P2] Bound Mongo deep-offset query cost. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#55](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/55) — [Main][P2] Bound Mongo deep-offset query cost. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 skip(offset) can be expensive for large collections even with a bounded page size.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/mongo.py#L164-L180
+
 **Required verification:**
 
 - Verify extreme offsets fail early and cursor traversal returns each item once.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ### 8.8 Define Mongo BSON type fidelity
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#56](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/56) — [Main][P2] Define Mongo BSON type fidelity. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#56](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/56) — [Main][P2] Define Mongo BSON type fidelity. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Mongo documents may include BSON-native values not representable directly in JSON; conversion and round trip require an explicit contract.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/mongo.py#L74-L98
+
 **Required verification:**
 
 - Round-trip representative BSON types and reject unsupported values without partial writes.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ### 8.9 Verify Mongo identifier ambiguity
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#57](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/57) — [Main][P2] Verify Mongo identifier ambiguity. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#57](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/57) — [Main][P2] Verify Mongo identifier ambiguity. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 String and BSON ObjectId identities require deterministic lookup when their textual forms coincide.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/mongo.py#L118-L128
+
 **Required verification:**
 
 - Insert both ID forms with same textual representation and verify get/update/delete cannot target the wrong row.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ### 8.10 Enforce Mongo operation deadlines independently of request timeout
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#58](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/58) — [Main][P2] Enforce Mongo operation deadlines independently of request timeout. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#58](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/58) — [Main][P2] Enforce Mongo operation deadlines independently of request timeout. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 A request deadline alone does not guarantee database-side operation cancellation.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/mongo.py#L164-L239
+
 **Required verification:**
 
 - Use a slow Mongo operation and confirm database resources release and the client receives a stable error.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ## 9.0 Named operations RPC and domain packs
 
 **Priority:** P0. **Ownership / inspect:** framework/operations.py; framework/domain/packs.py; framework/hooks.py; docs/09-RPC-and-SQL-Operations.md; docs/08-Feature-Catalog.md.
 
-**Contract:** Named operations RPC and domain packs must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Named RPC and domain packs compose reviewed primitives, permissions and transaction/effect rules; complex logic stays explicit, not opaque JSON execution.
+
+**Dependencies:** 1, 3, 5, 7, 10, 11, 19.
 
 ### 9.1 Validate named operation contract
 
@@ -564,7 +672,9 @@ A request deadline alone does not guarantee database-side operation cancellation
 
 **Priority:** P0. **Ownership / inspect:** framework/security.py; framework/protection.py; framework/settings.py; docs/35-Credential-Delegation-JWT-and-Operator-Trust.md; tests/test_security.py; tests/test_v051_security.py.
 
-**Contract:** Authentication JWT JWKS and credential delegation must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Credential domains and validation are scoped by app/runtime identity; JWT/JWKS and API-key revocation must fail safely without cross-project cache reuse.
+
+**Dependencies:** 1, 2, 15; feeds 11–13, 20–21.
 
 ### 10.1 Separate credential domains
 
@@ -598,63 +708,89 @@ A request deadline alone does not guarantee database-side operation cancellation
 
 **Implementation / acceptance:** Provide optional shared invalidation or version check, with explicit maximum staleness and safe fallback.
 
-**Reported issue:** [#53](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/53) — [Main][P1] Propagate API-key revocation across workers. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#53](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/53) — [Main][P1] Propagate API-key revocation across workers. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Documented short cross-worker revocation window can be unacceptable for sensitive deployments.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/KNOWN_LIMITATIONS.md
+
 **Required verification:**
 
 - Authenticate on two workers, revoke on one and verify configured revocation bound on both.
+- Add regression tests and document behavior/configuration where applicable.
+- Keep unrelated changes out of the PR; run component CI.
+
+This is a static-review finding; reproduce and confirm scope before changing behavior. Do not treat the priority as a verified CVSS rating.
 
 ### 10.9 Define bounded JWKS refresh under key rotation
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#74](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/74) — [Main][P1] Define bounded JWKS refresh under key rotation. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#74](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/74) — [Main][P1] Define bounded JWKS refresh under key rotation. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 JWKS rotation needs predictable recovery and bounded refresh behavior across concurrent authentication attempts.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/security.py#L50-L138
+
 **Required verification:**
 
 - Rotate signing key under concurrent traffic; verify no stale-key acceptance beyond policy and bounded fetches.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ### 10.10 Define JWT clock skew and maximum token lifetime
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#75](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/75) — [Main][P2] Define JWT clock skew and maximum token lifetime. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#75](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/75) — [Main][P2] Define JWT clock skew and maximum token lifetime. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 External issuer interoperability and credential lifetime policy require explicit bounds on accepted temporal claims.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/security.py#L138-L246
+
 **Required verification:**
 
 - Test expired, not-yet-valid, excessively long-lived and valid tokens against a deterministic clock.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ### 10.11 Bound API-key management listing
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#76](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/76) — [Main][P2] Bound API-key management listing. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#76](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/76) — [Main][P2] Bound API-key management listing. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Credential administration must remain responsive as key counts grow.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/security.py#L656-L669
+
 **Required verification:**
 
 - Seed a large key inventory and verify bounded responses, stable ordering and permissions.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ## 11.0 Authorization RBAC row ownership and tenants
 
 **Priority:** P0. **Ownership / inspect:** framework/security.py; framework/protection.py; framework/editor_identity.py; framework/crud.py; docs/29-Row-Ownership-and-Authorization.md; tests/test_role_inheritance.py.
 
-**Contract:** Authorization RBAC row ownership and tenants must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Every resource, operation and management path enforces effective scoped permissions and ownership on the server; UI hints are never authority.
+
+**Dependencies:** 1, 10; feeds 7–9, 17–23.
 
 ### 11.1 Enforce deny by default
 
@@ -684,7 +820,9 @@ Credential administration must remain responsive as key counts grow.
 
 **Priority:** P0. **Ownership / inspect:** framework/rate_limit.py; framework/protection.py; framework/cache.py; framework/factory.py; docs/40-Rate-Limiting-Overload-and-High-RPS.md; tests/test_concurrency_pending_budget.py; tests/test_memory_limiter_metrics.py.
 
-**Contract:** Rate limits concurrency and memory admission must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Rate, concurrent/pending work and estimated memory are independent admission budgets; overload response and Redis outage policy must be explicit.
+
+**Dependencies:** 2, 10, 11, 13, 14; feeds 16–18, 24.
 
 ### 12.1 Bound rate limiter cardinality
 
@@ -714,35 +852,49 @@ Credential administration must remain responsive as key counts grow.
 
 **Implementation / acceptance:** Define bounded overflow isolation and deterministic fairness; retain global abuse protection.
 
-**Reported issue:** [#47](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/47) — [Main][P2] Separate overflow limiter policy buckets. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#47](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/47) — [Main][P2] Separate overflow limiter policy buckets. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 At overflow capacity the shared fallback mixes rate policies, creating cross-policy interference.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/rate_limit.py#L37-L70
+
 **Required verification:**
 
 - Stress many policy combinations and verify one policy cannot reset or consume another policy's budget.
+- Add regression tests and document behavior/configuration where applicable.
+- Keep unrelated changes out of the PR; run component CI.
+
+This is a static-review finding; reproduce and confirm scope before changing behavior. Do not treat the priority as a verified CVSS rating.
 
 ### 12.8 Ensure distributed rate limit behavior through Redis outages
 
 **Implementation / acceptance:** Define fail-open/closed policy, reconnect behavior, bounded timeout and health signals.
 
-**Reported issue:** [#49](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/49) — [Main][P2] Ensure distributed rate limit behavior through Redis outages. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#49](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/49) — [Main][P2] Ensure distributed rate limit behavior through Redis outages. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Redis limiter has no explicit recovery state at its backend boundary; failure-mode behavior needs integration verification.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/rate_limit.py#L81-L125
+
 **Required verification:**
 
 - Inject Redis disconnect, timeout and recovery during traffic; verify policy and recovery without restart.
+- Add regression tests and document behavior/configuration where applicable.
+- Keep unrelated changes out of the PR; run component CI.
+
+This is a static-review finding; reproduce and confirm scope before changing behavior. Do not treat the priority as a verified CVSS rating.
 
 ## 13.0 Cache invalidation and shared state
 
 **Priority:** P0. **Ownership / inspect:** framework/cache.py; framework/runtime.py; framework/crud.py; docs/03-Performance-and-Cache.md; tests/test_cache.py; tests/test_auth_cache_runtime_identity.py.
 
-**Contract:** Cache invalidation and shared state must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Cache is optional, scoped by identity and generation, and invalidated after committed effects; dependency degradation cannot widen access.
+
+**Dependencies:** 2, 3, 4, 10–12.
 
 ### 13.1 Define cache ownership and keys
 
@@ -772,7 +924,9 @@ Redis limiter has no explicit recovery state at its backend boundary; failure-mo
 
 **Priority:** P0. **Ownership / inspect:** framework/factory.py; framework/protection.py; framework/responses.py; framework/api_models.py; docs/32-API-Semantics-and-HTTP-Contracts.md; tests/test_http_framing.py; tests/test_http_response_bounds.py.
 
-**Contract:** HTTP framing request and response contracts must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Canonical HTTP framing, body/status/response semantics and deadlines protect request lifecycle before and after response headers; clients consume this contract.
+
+**Dependencies:** 1, 12, 15; feeds 16–18, 20, 26.
 
 ### 14.1 Validate request framing
 
@@ -804,23 +958,31 @@ Redis limiter has no explicit recovery state at its backend boundary; failure-mo
 
 ### 14.8 Harden timeout semantics after response headers
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#60](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/60) — [Main][P2] Harden timeout semantics after response headers. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#60](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/60) — [Main][P2] Harden timeout semantics after response headers. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 HTTP response start changes what timeout recovery is possible; streaming paths need explicit behavior.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/protection.py#L47-L90
+
 **Required verification:**
 
 - Exercise slow pre-header and mid-stream handlers and verify valid ASGI message ordering.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ## 15.0 Reverse proxy TLS hosts and network trust
 
 **Priority:** P0. **Ownership / inspect:** framework/factory.py; framework/protection.py; framework/settings.py; deploy/nginx; docs/31-Reverse-Proxy-Trust-TLS-and-Client-IP.md.
 
-**Contract:** Reverse proxy TLS hosts and network trust must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Direct peer, configured trusted proxy, host/TLS and CORS establish transport trust; forwarded metadata never elevates untrusted peers.
+
+**Dependencies:** 1; feeds 10, 14, 20, 28.
 
 ### 15.1 Honor forwarded headers only from trusted peer
 
@@ -850,7 +1012,9 @@ HTTP response start changes what timeout recovery is possible; streaming paths n
 
 **Priority:** P0. **Ownership / inspect:** framework/datasources.py; framework/services/http_client.py; docs/10-Data-Sources-and-API-Gateway.md; docs/37-Outbound-HTTP-and-Egress-Security.md; tests/test_external_services.py.
 
-**Contract:** Outbound HTTP gateway and data sources must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Outbound data source/gateway uses explicitly configured destinations, bounded transport and scoped credential delegation; no implicit forwarding or arbitrary egress.
+
+**Dependencies:** 1, 2, 10–12, 14, 15.
 
 ### 16.1 Validate configured outbound destinations
 
@@ -884,7 +1048,9 @@ HTTP response start changes what timeout recovery is possible; streaming paths n
 
 **Priority:** P0. **Ownership / inspect:** framework/events.py; framework/routers/project.py; framework/runtime.py; docs/33-Realtime-Delivery-and-Backpressure.md.
 
-**Contract:** Realtime channels event hubs and backpressure must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Realtime event delivery is bounded best-effort unless a separate durable mechanism is explicitly configured; subscriber ownership and delivery gaps are visible.
+
+**Dependencies:** 2, 4, 11–14; 3 for effect ordering.
 
 ### 17.1 Authorize subscriptions and publishes
 
@@ -912,51 +1078,71 @@ HTTP response start changes what timeout recovery is possible; streaming paths n
 
 ### 17.7 Expose realtime delivery gaps to clients
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#64](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/64) — [Main][P2] Expose realtime delivery gaps to clients. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#64](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/64) — [Main][P2] Expose realtime delivery gaps to clients. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Best-effort queue overflow may lose events without the client knowing it needs a resync.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/events.py#L32-L68
+
 **Required verification:**
 
 - Overflow a slow subscriber and verify it detects the gap and can recover state.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ### 17.8 Retire unused Redis event listeners
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#65](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/65) — [Main][P2] Retire unused Redis event listeners. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#65](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/65) — [Main][P2] Retire unused Redis event listeners. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Per-channel listener lifecycle needs explicit cleanup when the final subscriber leaves.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/events.py#L134-L195
+
 **Required verification:**
 
 - Repeatedly connect and disconnect across many channels; assert task and Redis subscription counts return to baseline.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ### 17.9 Bound realtime transport send duration
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#66](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/66) — [Main][P2] Bound realtime transport send duration. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#66](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/66) — [Main][P2] Bound realtime transport send duration. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 A stalled socket sender can hold connection resources even with bounded queue size.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/events.py#L69-L106
+
 **Required verification:**
 
 - Use a nonreading peer and verify sender exits within deadline and capacity is reclaimed.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ## 18.0 Media upload storage and consistency
 
 **Priority:** P0. **Ownership / inspect:** framework/media.py; framework/file_safety.py; framework/io_tasks.py; docs/05-Media.md; docs/39-Media-Consistency-Quotas-and-Batch-Semantics.md; tests/test_media_io_lifecycle.py.
 
-**Contract:** Media upload storage and consistency must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Media storage owns private stage, validated metadata, quotas and safe managed paths; file and database partial failures are reconciled honestly.
+
+**Dependencies:** 2, 3, 11, 12, 14.
 
 ### 18.1 Validate upload content and size
 
@@ -990,7 +1176,9 @@ A stalled socket sender can hold connection resources even with bounded queue si
 
 **Priority:** P0. **Ownership / inspect:** framework/hooks.py; framework/operations.py; framework/config.py; docs/05-Plugins-and-Custom-Logic.md; docs/12-Client-SDK-and-Plugins.md.
 
-**Contract:** Hooks plugins and custom code trust must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Trusted local hooks and future plugins expose explicit project context, compatibility and lifetime; no sandbox or general-purpose expression claim.
+
+**Dependencies:** 1, 2, 3, 9, 10–11.
 
 ### 19.1 Keep hooks trusted and explicit
 
@@ -1020,7 +1208,9 @@ A stalled socket sender can hold connection resources even with bounded queue si
 
 **Priority:** P0. **Ownership / inspect:** framework/editor_api.py; framework/editor_identity.py; framework/editor_database.py; framework/file_safety.py; docs/42-Editor-Control-Plane.md; schemas/editor-graph.schema.json; tests/test_editor_save_lifecycle.py.
 
-**Contract:** Editor control plane boundary and document API must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Editor management is separately opt-in and separately authenticated; scoped documents, revisions, graph metadata and read-only database browse use server policy.
+
+**Dependencies:** 1, 5, 10–11, 14–15, 21.
 
 ### 20.1 Disable management surface by default
 
@@ -1052,17 +1242,23 @@ A stalled socket sender can hold connection resources even with bounded queue si
 
 ### 20.8 Cap Editor database browse response by bytes
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#68](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/68) — [Main][P2] Cap Editor database browse response by bytes. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#68](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/68) — [Main][P2] Cap Editor database browse response by bytes. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 A row count limit does not bound serialized size for large JSON/text/blob fields.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/editor_database.py#L74-L139
+
 **Required verification:**
 
 - Browse a table containing oversized fields; verify bounded memory, latency and explicit truncation.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ### 20.9 Document management prefix and opt-in
 
@@ -1074,7 +1270,9 @@ A row count limit does not bound serialized size for large JSON/text/blob fields
 
 **Priority:** P0. **Ownership / inspect:** framework/editor_identity.py; framework/editor_api.py; framework/security.py; docs/42-Editor-Control-Plane.md; tests/test_v050_editor_collaboration.py.
 
-**Contract:** Editor account founder roles and sessions must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Founder setup, accounts, sessions and membership are internal metadata with rank/delegation rules; no credential domain crossover or UI authorization.
+
+**Dependencies:** 10, 11, 15; feeds 20, 22–23.
 
 ### 21.1 Qualify one-time Founder setup
 
@@ -1102,65 +1300,91 @@ A row count limit does not bound serialized size for large JSON/text/blob fields
 
 ### 21.7 Support Editor session inventory and revocation
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#77](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/77) — [Main][P1] Support Editor session inventory and revocation. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#77](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/77) — [Main][P1] Support Editor session inventory and revocation. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Operators need to inspect and revoke individual active sessions after device loss or personnel changes.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/editor_identity.py#L672-L734
+
 **Required verification:**
 
 - Verify one session can be revoked without affecting another and unauthorized users cannot revoke others.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ### 21.8 Implement Editor credential recovery policy
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#78](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/78) — [Main][P1] Implement Editor credential recovery policy. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#78](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/78) — [Main][P1] Implement Editor credential recovery policy. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Password loss or compromise requires a controlled recovery path rather than permanent account lockout or informal database edits.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/editor_identity.py#L649-L726
+
 **Required verification:**
 
 - Test expired/reused recovery credentials, unauthorized recovery and old-session invalidation.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ### 21.9 Bound Editor collaboration login attempt retention
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#79](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/79) — [Main][P2] Bound Editor collaboration login attempt retention. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#79](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/79) — [Main][P2] Bound Editor collaboration login attempt retention. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Login attempt tracking needs retention and cardinality controls to avoid persistent growth under churn.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/editor_identity.py#L610-L648
+
 **Required verification:**
 
 - Generate many unique attempts and advance clock; assert bounded retained records and active lockouts.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ### 21.10 Make Editor membership updates concurrency-safe
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#80](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/80) — [Main][P1] Make Editor membership updates concurrency-safe. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#80](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/80) — [Main][P1] Make Editor membership updates concurrency-safe. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Simultaneous membership changes need explicit optimistic concurrency semantics to avoid lost administrative updates.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/editor_identity.py#L1090-L1165
+
 **Required verification:**
 
 - Race two administrative edits and verify conflict or deterministic merge without privilege inconsistency.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ## 22.0 Collaboration messages notes attachments
 
 **Priority:** P1. **Ownership / inspect:** framework/editor_api.py; framework/editor_identity.py; framework/file_safety.py; framework/io_tasks.py; docs/42-Editor-Control-Plane.md; tests/test_editor_attachment_io.py.
 
-**Contract:** Collaboration messages notes attachments must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Collaboration records are scoped to authorized workspace/project/room membership; bounded messages, notes, invitations and attachments have lifecycle and retention.
+
+**Dependencies:** 18, 20, 21.
 
 ### 22.1 Model workspace and membership scope
 
@@ -1188,37 +1412,51 @@ Simultaneous membership changes need explicit optimistic concurrency semantics t
 
 ### 22.7 Add stable collaboration message pagination
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#81](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/81) — [Main][P2] Add stable collaboration message pagination. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#81](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/81) — [Main][P2] Add stable collaboration message pagination. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Timestamp-only before pagination needs a deterministic tie-breaker for messages with identical timestamps.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/editor_identity.py#L1229-L1243
+
 **Required verification:**
 
 - Insert many identical-timestamp messages; traverse all pages without gaps or duplicates.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ### 22.8 Enforce collaboration storage retention lifecycle
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#82](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/82) — [Main][P2] Enforce collaboration storage retention lifecycle. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#82](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/82) — [Main][P2] Enforce collaboration storage retention lifecycle. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Attachment metadata and files need coordinated retention and orphan reconciliation distinct from upload cancellation.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/editor_identity.py#L1329-L1396
+
 **Required verification:**
 
 - Seed expired attachments and orphan metadata/files; verify safe reconciliation without touching active content.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ## 23.0 Voice video call signaling and privacy
 
 **Priority:** P1. **Ownership / inspect:** framework/editor_call_client.py; framework/editor_call_script.py; framework/editor_api.py; docs/42-Editor-Control-Plane.md; tests/test_editor_call_browser.py.
 
-**Contract:** Voice video call signaling and privacy must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Calls use scoped one-time tickets and bounded signaling; WebRTC media path and actual deployment/device support distinct from HTTP signaling.
+
+**Dependencies:** 15, 20–22.
 
 ### 23.1 Define call and participant authorization
 
@@ -1246,23 +1484,31 @@ Attachment metadata and files need coordinated retention and orphan reconciliati
 
 ### 23.7 Expire stale call participants and signaling state
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#83](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/83) — [Main][P2] Expire stale call participants and signaling state. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#83](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/83) — [Main][P2] Expire stale call participants and signaling state. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Abandoned collaboration calls require bounded persisted participant and signaling lifecycle.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/editor_identity.py#L1527-L1604
+
 **Required verification:**
 
 - Disconnect a participant without graceful leave; verify expiration, cleanup and rejoin behavior.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ## 24.0 Audit observability metrics and readiness
 
 **Priority:** P0. **Ownership / inspect:** framework/audit.py; framework/observability.py; framework/readiness.py; framework/factory.py; docs/38-Operational-Endpoints-Metrics-and-Readiness.md.
 
-**Contract:** Audit observability metrics and readiness must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Audit and observability must be redacted, bounded and semantically honest; dependency readiness and best-effort versus durable delivery are distinct.
+
+**Dependencies:** 2, 4, 10–18, 20–23.
 
 ### 24.1 Define liveness readiness and metrics access
 
@@ -1292,77 +1538,109 @@ Abandoned collaboration calls require bounded persisted participant and signalin
 
 **Implementation / acceptance:** Coalesce concurrent probes and cache results briefly with an explicit freshness bound.
 
-**Reported issue:** [#50](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/50) — [Main][P2] Avoid readiness probe amplification. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#50](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/50) — [Main][P2] Avoid readiness probe amplification. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Each readiness request constructs probes for every backend; frequent probes can compete with normal traffic.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/readiness.py#L10-L45
+
 **Required verification:**
 
 - Drive concurrent readiness requests against slow dependencies and verify bounded probe count and latency.
+- Add regression tests and document behavior/configuration where applicable.
+- Keep unrelated changes out of the PR; run component CI.
+
+This is a static-review finding; reproduce and confirm scope before changing behavior. Do not treat the priority as a verified CVSS rating.
 
 ### 24.8 Expose dependency-level readiness policy
 
 **Implementation / acceptance:** Declare required versus optional dependencies and report degraded state without silently marking required outages healthy.
 
-**Reported issue:** [#51](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/51) — [Main][P2] Expose dependency-level readiness policy. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#51](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/51) — [Main][P2] Expose dependency-level readiness policy. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 All configured services currently participate in a single healthy boolean, including optional services.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/readiness.py#L33-L45
+
 **Required verification:**
 
 - Disable optional cache and required database independently; verify status and routing contract.
+- Add regression tests and document behavior/configuration where applicable.
+- Keep unrelated changes out of the PR; run component CI.
+
+This is a static-review finding; reproduce and confirm scope before changing behavior. Do not treat the priority as a verified CVSS rating.
 
 ### 24.9 Add durable audit delivery mode
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#62](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/62) — [Main][P2] Add durable audit delivery mode. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#62](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/62) — [Main][P2] Add durable audit delivery mode. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Audit queue can drop entries under saturation or shutdown, which is insufficient for deployments requiring durable accountability.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/audit.py#L50-L148
+
 **Required verification:**
 
 - Simulate crash, unavailable audit database and replay; verify critical records survive without duplicates.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ### 24.10 Implement audit retention and export controls
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#63](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/63) — [Main][P2] Implement audit retention and export controls. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#63](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/63) — [Main][P2] Implement audit retention and export controls. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Audit storage needs a lifecycle to avoid unlimited growth and to meet operator retention obligations.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/audit.py
+
 **Required verification:**
 
 - Seed expired and protected records; verify cleanup, pagination and authorization.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ### 24.11 Bound Prometheus label growth across app generations
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#84](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/84) — [Main][P2] Bound Prometheus label growth across app generations. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#84](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/84) — [Main][P2] Bound Prometheus label growth across app generations. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Project labels persist in process metrics; repeatedly changing deployed project identities needs a lifecycle policy.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framework/observability.py#L26-L62
+
 **Required verification:**
 
 - Repeatedly add/remove projects and verify series count remains bounded without removing live metrics.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ## 25.0 CLI developer workflow and doctor
 
 **Priority:** P1. **Ownership / inspect:** framework/cli.py; framework/doctor.py; framework/config.py; forge.py; docs/22-CLI-and-Developer-Experience.md; tests/test_v04_cli_doctor_contract.py.
 
-**Contract:** CLI developer workflow and doctor must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** CLI and doctor operate on explicit roots and configured capabilities, using canonical schema/validation; installed tooling must work outside checkout.
+
+**Dependencies:** 1, 5–6, 15, 28.
 
 ### 25.1 Qualify forge new/init/validate/schema
 
@@ -1392,7 +1670,9 @@ Project labels persist in process metrics; repeatedly changing deployed project 
 
 **Priority:** P0. **Ownership / inspect:** clients/typescript/src/index.ts; clients/typescript/test/client.test.mjs; docs/12-Client-SDK-and-Plugins.md; docs/32-API-Semantics-and-HTTP-Contracts.md.
 
-**Contract:** TypeScript reference client and shared wire contract must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Main owns versioned wire and schema semantics; reference TS, Python SDK and Editor qualify against pinned server revisions without tree merges.
+
+**Dependencies:** 3, 7, 9–11, 14, 20–23.
 
 ### 26.1 Own canonical API contract on main
 
@@ -1420,17 +1700,23 @@ Project labels persist in process metrics; repeatedly changing deployed project 
 
 ### 26.7 Verify rolling compatibility of server and clients
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#87](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/87) — [Main][P2] Verify rolling compatibility of server and clients. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#87](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/87) — [Main][P2] Verify rolling compatibility of server and clients. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Independent main, Editor and SDK branches may be deployed at different times; suite versions alone do not establish wire compatibility.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/release/components-v0.5.2.json
+
 **Required verification:**
 
 - Run previous supported SDK and Editor contract fixtures against candidate server, and candidate SDK against previous server.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ### 26.8 Document branch contract
 
@@ -1442,7 +1728,9 @@ Independent main, Editor and SDK branches may be deployed at different times; su
 
 **Priority:** P1. **Ownership / inspect:** framework/cache.py; framework/runtime.py; framework/io_tasks.py; framework/protection.py; scripts/benchmark_latency.py; scripts/load_test.py; docs/performance.
 
-**Contract:** Performance and adaptive resource management must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Measure latency, throughput, resource lifetime and saturation by actual workload; only safe bounded offload/lazy/unload may change runtime resource policy.
+
+**Dependencies:** 2–4, 5, 12–18, 24.
 
 ### 27.1 Establish real benchmark baseline
 
@@ -1476,7 +1764,9 @@ Independent main, Editor and SDK branches may be deployed at different times; su
 
 **Priority:** P0. **Ownership / inspect:** Dockerfile; docker-compose.example.yml; deploy; passenger_wsgi.py; framework/wsgi.py; docs/43-Platform-and-Hosting-Matrix.md; docs/cPanelGuide.md.
 
-**Contract:** Deployment topology hosting and operations must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Deployment mode and service supervisor own process/network/volume configuration; platform builds do not prove live ASGI, WSGI, OCI or cPanel behavior.
+
+**Dependencies:** 2, 4, 5–6, 15, 24–25.
 
 ### 28.1 Qualify native ASGI deployment
 
@@ -1508,23 +1798,31 @@ Independent main, Editor and SDK branches may be deployed at different times; su
 
 ### 28.8 Publish and exercise backup/restore procedures
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#88](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/88) — [Main][P1] Publish and exercise backup/restore procedures. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#88](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/88) — [Main][P1] Publish and exercise backup/restore procedures. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Database state, control-plane metadata and local media have different consistency boundaries; backup without restore verification risks data loss.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/docs/14-Operations-and-Production-Checklist.md
+
 **Required verification:**
 
 - Restore a populated test deployment and compare DB rows, attachment digests, permissions and configuration.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ## 29.0 Security threat model and dependency assurance
 
 **Priority:** P0. **Ownership / inspect:** SECURITY.md; docs/25-Security-Threat-Model.md; docs/34-Senior-Engineering-Review-and-Release-Gates.md; .github/workflows/codeql.yml; pyproject.toml.
 
-**Contract:** Security threat model and dependency assurance must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Threat model and dependency assurance are cross-cutting; resolve failed security audit with evidence and no bypass, preserve least privilege and private disclosure.
+
+**Dependencies:** All groups; priority P0.
 
 ### 29.1 Maintain threat boundary inventory
 
@@ -1554,7 +1852,9 @@ Database state, control-plane metadata and local media have different consistenc
 
 **Priority:** P0. **Ownership / inspect:** tests; .github/workflows/ci.yml; .github/workflows/server-builds.yml; scripts/check_critical_coverage.py; docs/23-Testing-CI-and-Reliability.md.
 
-**Contract:** Cross-platform testing failure injection and CI must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Tests distinguish synthetic behavior, real dependency, installed artifact, browser and platform evidence; exact SHA and ownership/manifest gates maintained.
+
+**Dependencies:** All affected groups; gates 31.
 
 ### 30.1 Qualify Python support matrix
 
@@ -1586,17 +1886,23 @@ Database state, control-plane metadata and local media have different consistenc
 
 ### 30.8 Add full dependency failure-injection release gate
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#89](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/89) — [Main][P2] Add full dependency failure-injection release gate. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#89](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/89) — [Main][P2] Add full dependency failure-injection release gate. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Unit tests alone cannot establish production recovery across SQL, Mongo, Redis and filesystem failures.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/tests/test_v04_reliability_edges.py
+
 **Required verification:**
 
 - Run dependency outage, restart and disk-full scenarios; assert recoverable service state and no leaked resources.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ### 30.9 Record historical platform and CodeQL runs
 
@@ -1608,7 +1914,9 @@ Unit tests alone cannot establish production recovery across SQL, Mongo, Redis a
 
 **Priority:** P0. **Ownership / inspect:** release/release.json; release/assets.json; release/components-v0.5.2.json; scripts/publish_release.py; scripts/publish_suite.py; scripts/validate_release_assets.py; scripts/check_manifest.py; RELEASE_CHECKLIST.md.
 
-**Contract:** Release provenance component suite and package storage must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Official release coordinates component commits and artifact provenance without implicit publication, licensing or storage changes.
+
+**Dependencies:** 26, 28–30.
 
 ### 31.1 Document existing release suite
 
@@ -1644,17 +1952,23 @@ Unit tests alone cannot establish production recovery across SQL, Mongo, Redis a
 
 ### 31.9 Enforce release artifact provenance
 
-**Implementation / acceptance:** Reproduce and implement the issue's documented scope.
+**Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#86](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/86) — [Main][P1] Enforce release artifact provenance. Reported evidence may predate the audit revision; reproduce first.
+**Reported issue:** [#86](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/86) — [Main][P1] Enforce release artifact provenance. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
 Multi-component publishing needs a verifiable link from every distributed artifact to its source commit and CI build.
 
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/scripts/publish_suite.py
+
 **Required verification:**
 
 - Supply an artifact from another commit and verify publication gate refuses it; verify a valid suite.
+- Add focused regression coverage and document new behavior.
+- Pass main CI with a reviewable, isolated PR.
+
+Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
 
 ### 31.10 Record release and license metadata
 
@@ -1666,7 +1980,9 @@ Multi-component publishing needs a verifiable link from every distributed artifa
 
 **Priority:** P2. **Ownership / inspect:** AGENTS.md; ROADMAP.md; BRANCHES.md; docs/06-Future-Features.md; docs/41-Known-Limits-and-Non-Goals.md; GOVERNANCE.md.
 
-**Contract:** Future primitives and architecture governance must preserve validated project scope, explicit resource ownership, bounded failure and compatibility. Implement only the applicable leaves; test denied and failure paths before accepting behavior.
+**Contract:** Stable requirements, compatibility, owner governance and non-goals constrain future primitives; no new release commitment or generic DSL.
+
+**Dependencies:** All groups.
 
 ### 32.1 Maintain stable requirement IDs
 
