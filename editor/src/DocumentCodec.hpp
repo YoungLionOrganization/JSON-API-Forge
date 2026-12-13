@@ -7,6 +7,7 @@
 class DocumentCodec final {
 public:
     static constexpr qint64 MaxLocalBytes = 16 * 1024 * 1024;
+    static bool isLocalDirectory(const QString &path);
     static bool readLocal(const QString &path, QByteArray &bytes, QString &error);
     static bool parseObject(const QByteArray &bytes, QJsonObject *object, QString *errorMessage);
     static QByteArray prettyJson(const QJsonObject &object);

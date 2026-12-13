@@ -174,6 +174,8 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/Editor/edit
 
 Static-review finding: reproduce and validate before changing behavior. Priority is engineering impact, not CVSS.
 
+**Verification evidence:** Partial at 5f8e10197f2046069ae9972ce22c76180aa83e53 plus DocumentCodec and MainWindow. On Linux x86_64 Qt 6.8.3, linkedDocumentParent initially read through a linked config directory. The isolated fixture now rejects opening, replacing and creating through that directory, retaining original external bytes. `ctest --test-dir build --output-on-failure` passed 35 core and 61 UI checks. The skipped liveServerContract passed separately against main 9154584. Directory identity checks are path based. Concurrent ancestor swaps, Windows reparse points and macOS behavior are not qualified.
+
 ### 2.10 Make local project creation transactional
 
 **Implementation / acceptance:** Stage initial files in a sibling temporary directory and publish only after validation; safely clean partial staging.

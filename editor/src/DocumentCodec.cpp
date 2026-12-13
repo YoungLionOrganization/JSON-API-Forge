@@ -61,10 +61,16 @@ qsizetype duplicateMemberOffset(const QByteArray &bytes)
 }
 } // namespace
 
+bool DocumentCodec::isLocalDirectory(const QString &path)
+{
+    const QFileInfo info(path);
+    return !path.isEmpty() && !info.isSymLink() && !info.isJunction() && info.isDir();
+}
+
 bool DocumentCodec::readLocal(const QString &path, QByteArray &bytes, QString &error)
 {
     const QFileInfo info(path);
-    if (info.isSymLink() || !info.isFile()) {
+    if (!isLocalDirectory(info.absolutePath()) || info.isSymLink() || !info.isFile()) {
         error = QStringLiteral("Select a regular document file without a symbolic link.");
         return false;
     }
@@ -180,8 +186,8 @@ bool writeDocument(const QString &path, const QByteArray &bytes, const QString *
     // Check after staging to keep the interval before replacement short.
     if (expected != nullptr) {
         const QFileInfo target(path);
-        if (target.isSymLink()) {
-            error = QStringLiteral("The document is now a symbolic link.");
+        if (!DocumentCodec::isLocalDirectory(target.absolutePath()) || target.isSymLink()) {
+            error = QStringLiteral("The document or its directory changed or is linked.");
             return false;
         }
         if (*expected == QStringLiteral("new")) {
@@ -214,7 +220,8 @@ bool writeDocument(const QString &path, const QByteArray &bytes, const QString *
 
 bool DocumentCodec::saveRevision(const QString &path, const QByteArray &bytes, const QString &expected, QString &error)
 {
-    if (expected.isEmpty() || QFileInfo(path).isSymLink()) {
+    const QFileInfo target(path);
+    if (expected.isEmpty() || !isLocalDirectory(target.absolutePath()) || target.isSymLink()) {
         error = QStringLiteral("Cannot verify the original document at this location.");
         return false;
     }

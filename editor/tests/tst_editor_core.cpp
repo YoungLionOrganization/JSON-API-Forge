@@ -55,6 +55,7 @@ private slots:
     void jsonObjectsOnly();
     void documentPathPolicy();
     void localDocumentByteBoundary();
+    void linkedDocumentParent();
     void conditionalLocalSave();
     void atomicSaveAndDigest();
     void serverUrlPolicy();
@@ -238,6 +239,31 @@ void EditorCoreTests::localDocumentByteBoundary()
     QVERIFY(!DocumentCodec::readLocal(path, loaded, error));
     QCOMPARE(loaded, content);
     QVERIFY(error.contains(QStringLiteral("16 MiB")));
+}
+
+void EditorCoreTests::linkedDocumentParent()
+{
+#ifdef Q_OS_WIN
+    QSKIP("Windows shortcuts do not model a directory junction.");
+#else
+    QTemporaryDir project;
+    QTemporaryDir other;
+    QVERIFY(project.isValid() && other.isValid());
+    const QByteArray original("{}");
+    const auto file = other.filePath(QStringLiteral("settings.json"));
+    QVERIFY(DocumentCodec::saveAtomically(file, original, nullptr));
+    QVERIFY(QFile::link(other.path(), project.filePath(QStringLiteral("config"))));
+    const auto linked = project.filePath(QStringLiteral("config/settings.json"));
+    QByteArray bytes("untouched");
+    QString error;
+    QVERIFY(!DocumentCodec::readLocal(linked, bytes, error));
+    QCOMPARE(bytes, QByteArray("untouched"));
+    QVERIFY(!DocumentCodec::saveRevision(linked, QByteArray("changed"), DocumentCodec::sha256(original), error));
+    QVERIFY(!DocumentCodec::saveRevision(project.filePath(QStringLiteral("config/new.json")), original, QStringLiteral("new"), error));
+    QVERIFY(!QFileInfo::exists(other.filePath(QStringLiteral("new.json"))));
+    QVERIFY(DocumentCodec::readLocal(file, bytes, error));
+    QCOMPARE(bytes, original);
+#endif
 }
 
 void EditorCoreTests::conditionalLocalSave()

@@ -727,13 +727,14 @@ void MainWindow::populateLocalProjects(const QString &rootPath)
     QDir apps = selected;
     if (QFileInfo(selected.filePath(QStringLiteral("app.json"))).isFile()) {
         apps = QDir(QFileInfo(selected.absolutePath()).absolutePath());
-    } else if (QDir(selected.filePath(QStringLiteral("app"))).exists()) {
+    } else if (DocumentCodec::isLocalDirectory(selected.filePath(QStringLiteral("app")))) {
         apps = QDir(selected.filePath(QStringLiteral("app")));
     }
     m_workspaceRoot = apps.absolutePath();
     const auto projects = apps.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::Readable, QDir::Name);
     for (const auto &project : projects) {
-        if (!QFileInfo(QDir(project.absoluteFilePath()).filePath(QStringLiteral("app.json"))).isFile() || project.isSymLink()) {
+        if (!DocumentCodec::isLocalDirectory(project.absoluteFilePath())
+            || !QFileInfo(QDir(project.absoluteFilePath()).filePath(QStringLiteral("app.json"))).isFile()) {
             continue;
         }
         auto *item = new QListWidgetItem(project.fileName(), m_projects);
@@ -818,6 +819,7 @@ void MainWindow::selectProject()
 void MainWindow::populateLocalDocuments(const QString &projectPath)
 {
     m_documents->clear();
+    if (!DocumentCodec::isLocalDirectory(projectPath)) { return; }
     auto add = [](QTreeWidgetItem *parent, const QString &relative) {
         auto *item = new QTreeWidgetItem(parent, {QFileInfo(relative).fileName()});
         item->setData(0, DocumentPathRole, relative);
@@ -826,20 +828,18 @@ void MainWindow::populateLocalDocuments(const QString &projectPath)
     auto *root = new QTreeWidgetItem(m_documents, {QStringLiteral("Project")});
     add(root, QStringLiteral("app.json"));
     auto *config = new QTreeWidgetItem(m_documents, {QStringLiteral("Config fragments")});
-    const QDir configDir(QDir(projectPath).filePath(QStringLiteral("config")));
-    for (const auto &file : configDir.entryList({QStringLiteral("*.json")}, QDir::Files | QDir::Readable, QDir::Name)) {
-        add(config, QStringLiteral("config/%1").arg(file));
-    }
+    auto listDocuments = [&](QTreeWidgetItem *parent, const QString &folder, const QString &pattern) {
+        const QDir directory(QDir(projectPath).filePath(folder));
+        if (!DocumentCodec::isLocalDirectory(directory.absolutePath())) { return; }
+        for (const auto &file : directory.entryList({pattern}, QDir::Files | QDir::Readable | QDir::NoSymLinks, QDir::Name)) {
+            add(parent, folder + u'/' + file);
+        }
+    };
+    listDocuments(config, QStringLiteral("config"), QStringLiteral("*.json"));
     auto *hooks = new QTreeWidgetItem(m_documents, {QStringLiteral("Python hooks")});
-    const QDir hooksDir(QDir(projectPath).filePath(QStringLiteral("hooks")));
-    for (const auto &file : hooksDir.entryList({QStringLiteral("*.py")}, QDir::Files | QDir::Readable, QDir::Name)) {
-        add(hooks, QStringLiteral("hooks/%1").arg(file));
-    }
+    listDocuments(hooks, QStringLiteral("hooks"), QStringLiteral("*.py"));
     auto *graphs = new QTreeWidgetItem(m_documents, {QStringLiteral("Operation graphs")});
-    const QDir graphsDir(QDir(projectPath).filePath(QStringLiteral("graphs")));
-    for (const auto &file : graphsDir.entryList({QStringLiteral("*.forgegraph.json")}, QDir::Files | QDir::Readable, QDir::Name)) {
-        add(graphs, QStringLiteral("graphs/%1").arg(file));
-    }
+    listDocuments(graphs, QStringLiteral("graphs"), QStringLiteral("*.forgegraph.json"));
     root->setExpanded(true);
     config->setExpanded(true);
     hooks->setExpanded(true);
@@ -867,6 +867,10 @@ void MainWindow::openSelectedDocument()
     }
     QByteArray bytes;
     QString error;
+    if (!DocumentCodec::isLocalDirectory(m_currentProjectPath) || !DocumentCodec::isSafeDocumentPath(relative, true)) {
+        QMessageBox::warning(this, QStringLiteral("Cannot open document"), QStringLiteral("Check the project directory and document path."));
+        return;
+    }
     if (!DocumentCodec::readLocal(QDir(m_currentProjectPath).filePath(relative), bytes, error)) {
         QMessageBox::warning(this, QStringLiteral("Cannot open document"), error);
         return;
@@ -982,7 +986,7 @@ void MainWindow::saveDocument()
         m_api->saveDocument(m_currentProject, m_currentDocument, bytes, m_currentSha256);
         return;
     }
-    if (!DocumentCodec::isSafeDocumentPath(m_currentDocument, true)) {
+    if (!DocumentCodec::isLocalDirectory(m_currentProjectPath) || !DocumentCodec::isSafeDocumentPath(m_currentDocument, true)) {
         QMessageBox::critical(this, QStringLiteral("Unsafe path"), QStringLiteral("The selected file is outside the editor document policy."));
         return;
     }
@@ -1031,6 +1035,17 @@ void MainWindow::validateProject()
     bool valid = true;
     QStringList errors;
     const QDir project(m_currentProjectPath);
+    if (!DocumentCodec::isLocalDirectory(m_currentProjectPath)) {
+        QMessageBox::warning(this, QStringLiteral("Validation failed"), QStringLiteral("Check the project directory."));
+        return;
+    }
+    for (const auto &folder : {QStringLiteral("config"), QStringLiteral("graphs")}) {
+        const QFileInfo info(project.filePath(folder));
+        if (info.isSymLink() || info.isJunction()) {
+            QMessageBox::warning(this, QStringLiteral("Validation failed"), QStringLiteral("Linked directory: %1").arg(folder));
+            return;
+        }
+    }
     QStringList paths{QStringLiteral("app.json")};
     const QDir config(project.filePath(QStringLiteral("config")));
     for (const auto &name : config.entryList({QStringLiteral("*.json")}, QDir::Files, QDir::Name)) {
@@ -1170,7 +1185,8 @@ void MainWindow::createGraph()
     const auto relative = QStringLiteral("graphs/%1.forgegraph.json").arg(graphName);
     if (!m_remoteMode) {
         QDir project(m_currentProjectPath);
-        if (!project.mkpath(QStringLiteral("graphs"))) {
+        if (!DocumentCodec::isLocalDirectory(m_currentProjectPath) || !project.mkpath(QStringLiteral("graphs"))
+            || !DocumentCodec::isLocalDirectory(project.filePath(QStringLiteral("graphs")))) {
             QMessageBox::warning(this, QStringLiteral("Create failed"), QStringLiteral("Could not create the graphs directory."));
             return;
         }
