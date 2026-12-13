@@ -150,6 +150,8 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/Editor/edit
 
 Static-review finding: reproduce and validate before changing behavior. Priority is engineering impact, not CVSS.
 
+**Verification evidence:** Partial for 2.8 and 3.8. Linux x86_64 Qt 6.8.3 offscreen, e2afbeacdd63a51c65ec77897d57872e21b84838 plus DocumentCodec.cpp and MainWindow.cpp. `forge_editor_ui_tests invalidLocalInputPreservesDocument` initially accepted invalid UTF-8. After the fix bad UTF-8, BOM and oversized inputs leave the previous text and revision unchanged. Valid UTF-8 retains the original digest. `forge_editor_tests localDocumentByteBoundary` accepted exactly 16 MiB and rejected one more byte. Concurrent growth, frame latency, Windows and macOS remain unverified.
+
 ### 2.9 Enforce local workspace filesystem confinement
 
 **Implementation / acceptance:** Validate canonical workspace containment and define symlink/reparse-point handling at open and save; use platform-safe filesystem primitives.

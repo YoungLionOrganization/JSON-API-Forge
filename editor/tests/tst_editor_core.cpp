@@ -54,6 +54,7 @@ class EditorCoreTests final : public QObject {
 private slots:
     void jsonObjectsOnly();
     void documentPathPolicy();
+    void localDocumentByteBoundary();
     void atomicSaveAndDigest();
     void serverUrlPolicy();
     void tokenPolicy();
@@ -219,6 +220,23 @@ void EditorCoreTests::documentPathPolicy()
     QVERIFY(DocumentCodec::isSafeDocumentPath(QStringLiteral("graphs/order-flow.forgegraph.json"), true));
     QVERIFY(!DocumentCodec::isSafeDocumentPath(QStringLiteral("graphs/OrderFlow.forgegraph.json"), true));
     QVERIFY(!DocumentCodec::isSafeDocumentPath(QStringLiteral("graphs/nested/order.forgegraph.json"), true));
+}
+
+void EditorCoreTests::localDocumentByteBoundary()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = directory.filePath(QStringLiteral("large.json"));
+    const QByteArray content(DocumentCodec::MaxLocalBytes, ' ');
+    QVERIFY(DocumentCodec::saveAtomically(path, content, nullptr));
+    QByteArray loaded;
+    QString error;
+    QVERIFY2(DocumentCodec::readLocal(path, loaded, error), qPrintable(error));
+    QCOMPARE(loaded, content);
+    QVERIFY(QFile::resize(path, DocumentCodec::MaxLocalBytes + 1));
+    QVERIFY(!DocumentCodec::readLocal(path, loaded, error));
+    QCOMPARE(loaded, content);
+    QVERIFY(error.contains(QStringLiteral("16 MiB")));
 }
 
 void EditorCoreTests::atomicSaveAndDigest()

@@ -1,6 +1,7 @@
 #include "DocumentCodec.hpp"
 
 #include <QCryptographicHash>
+#include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -58,6 +59,44 @@ qsizetype duplicateMemberOffset(const QByteArray &bytes)
     return -1;
 }
 } // namespace
+
+bool DocumentCodec::readLocal(const QString &path, QByteArray &bytes, QString &error)
+{
+    const QFileInfo info(path);
+    if (info.isSymLink() || !info.isFile()) {
+        error = QStringLiteral("Select a regular document file without a symbolic link.");
+        return false;
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        error = file.errorString();
+        return false;
+    }
+    const auto size = file.size();
+    if (size < 0) {
+        error = QStringLiteral("Cannot determine the document size.");
+        return false;
+    }
+    if (size > MaxLocalBytes) {
+        error = QStringLiteral("Local documents are limited to 16 MiB.");
+        return false;
+    }
+    auto data = file.read(size + 1);
+    if (file.error() != QFileDevice::NoError) {
+        error = file.errorString();
+        return false;
+    }
+    if (data.size() != size || file.size() != size) {
+        error = QStringLiteral("The document changed while reading. Try opening it again.");
+        return false;
+    }
+    if (!data.isValidUtf8() || data.startsWith("\xef\xbb\xbf")) {
+        error = QStringLiteral("Convert a copy to UTF-8 without a byte order mark before editing.");
+        return false;
+    }
+    bytes.swap(data);
+    return true;
+}
 
 bool DocumentCodec::parseObject(const QByteArray &bytes, QJsonObject *object, QString *errorMessage)
 {

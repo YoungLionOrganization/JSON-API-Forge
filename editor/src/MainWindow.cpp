@@ -865,12 +865,12 @@ void MainWindow::openSelectedDocument()
         m_api->fetchDocument(m_currentProject, relative);
         return;
     }
-    QFile file(QDir(m_currentProjectPath).filePath(relative));
-    if (!file.open(QIODevice::ReadOnly)) {
-        QMessageBox::warning(this, QStringLiteral("Cannot open document"), file.errorString());
+    QByteArray bytes;
+    QString error;
+    if (!DocumentCodec::readLocal(QDir(m_currentProjectPath).filePath(relative), bytes, error)) {
+        QMessageBox::warning(this, QStringLiteral("Cannot open document"), error);
         return;
     }
-    const auto bytes = file.readAll();
     loadDocument(relative, bytes, DocumentCodec::sha256(bytes));
 }
 
@@ -986,6 +986,10 @@ void MainWindow::saveDocument()
         QMessageBox::critical(this, QStringLiteral("Unsafe path"), QStringLiteral("The selected file is outside the editor document policy."));
         return;
     }
+    if (bytes.size() > DocumentCodec::MaxLocalBytes) {
+        QMessageBox::warning(this, QStringLiteral("Document too large"), QStringLiteral("Local documents are limited to 16 MiB."));
+        return;
+    }
     const auto target = QDir(m_currentProjectPath).filePath(m_currentDocument);
     QString error;
     if (!DocumentCodec::saveAtomically(target, bytes, &error)) {
@@ -1018,24 +1022,24 @@ void MainWindow::validateProject()
         paths.append(QStringLiteral("config/%1").arg(name));
     }
     for (const auto &path : paths) {
-        QFile file(project.filePath(path));
+        QByteArray bytes;
         QJsonObject object;
         QString error;
-        if (!file.open(QIODevice::ReadOnly) || !DocumentCodec::parseObject(file.readAll(), &object, &error)) {
+        if (!DocumentCodec::readLocal(project.filePath(path), bytes, error) || !DocumentCodec::parseObject(bytes, &object, &error)) {
             valid = false;
-            errors.append(QStringLiteral("%1: %2").arg(path, file.isOpen() ? error : file.errorString()));
+            errors.append(QStringLiteral("%1: %2").arg(path, error));
         }
     }
     const QDir graphs(project.filePath(QStringLiteral("graphs")));
     for (const auto &name : graphs.entryList({QStringLiteral("*.forgegraph.json")}, QDir::Files, QDir::Name)) {
-        QFile file(graphs.filePath(name));
+        QByteArray bytes;
         QJsonObject object;
         QString error;
         GraphModel graph;
-        if (!file.open(QIODevice::ReadOnly) || !DocumentCodec::parseObject(file.readAll(), &object, &error)
+        if (!DocumentCodec::readLocal(graphs.filePath(name), bytes, error) || !DocumentCodec::parseObject(bytes, &object, &error)
             || !graph.setDocument(object, &error)) {
             valid = false;
-            errors.append(QStringLiteral("graphs/%1: %2").arg(name, file.isOpen() ? error : file.errorString()));
+            errors.append(QStringLiteral("graphs/%1: %2").arg(name, error));
         }
     }
     if (valid) {

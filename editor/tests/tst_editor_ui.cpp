@@ -164,6 +164,7 @@ private slots:
     void credentialHeaderParsingPreservesTokenCase_data();
     void credentialHeaderParsingPreservesTokenCase();
     void disconnectRevokesSession();
+    void invalidLocalInputPreservesDocument();
     void duplicateMembersKeepOriginalCode();
     void repeatedVisualModePreservesEdits();
     void visualUndoHistoryBelongsToDocument();
@@ -323,6 +324,42 @@ void EditorUiTests::disconnectRevokesSession()
     QCOMPARE(requestHeader(server.requests.first(), QByteArray("Authorization")), QByteArray("Bearer ") + TestSession);
     QVERIFY(!window.m_api->isConfigured());
     QVERIFY(window.m_disconnectButton->isHidden());
+}
+
+void EditorUiTests::invalidLocalInputPreservesDocument()
+{
+    QTemporaryDir project;
+    QVERIFY(project.isValid());
+    MainWindow window(nullptr, false);
+    window.m_currentProjectPath = project.path();
+    window.populateLocalDocuments(project.path());
+    window.m_documents->setCurrentItem(window.m_documents->topLevelItem(0)->child(0));
+    const QString previous = QStringLiteral("config/notes.json");
+    window.loadDocument(previous, QByteArray("{}"), QStringLiteral("previous"));
+    const auto path = project.filePath(QStringLiteral("app.json"));
+    for (const auto &input : {QByteArray::fromHex("7b22ff223a317d"), QByteArray::fromHex("efbbbf7b7d"),
+                              QByteArray(16 * 1024 * 1024 + 1, ' ')}) {
+        QVERIFY(DocumentCodec::saveAtomically(path, input, nullptr));
+        QString diagnostic;
+        QTimer timer;
+        connect(&timer, &QTimer::timeout, &window, [&] {
+            if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+                diagnostic = box->text();
+                box->accept();
+            }
+        });
+        timer.start(10);
+        window.openSelectedDocument();
+        QVERIFY(!diagnostic.isEmpty());
+        QCOMPARE(window.m_currentDocument, previous);
+        QCOMPARE(window.m_currentSha256, QStringLiteral("previous"));
+        QCOMPARE(window.m_codeEditor->toPlainText(), QStringLiteral("{}"));
+    }
+    const auto valid = QStringLiteral("{\"name\":\"İzmir\"}").toUtf8();
+    QVERIFY(DocumentCodec::saveAtomically(path, valid, nullptr));
+    window.openSelectedDocument();
+    QCOMPARE(window.m_currentSha256, DocumentCodec::sha256(valid));
+    QCOMPARE(window.m_codeEditor->toPlainText().toUtf8(), valid);
 }
 
 void EditorUiTests::duplicateMembersKeepOriginalCode()
