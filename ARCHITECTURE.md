@@ -29,7 +29,7 @@ flowchart TD
 ### Evidence and execution policy
 
 - P0 data integrity, trust, session and release; P1 UX/feature maturity; P2 optional future scope. All 51 Editor issues mapped individually; source review findings may be stale, reproduce first. No new issue/PR action.
-- Dependencies: 1–4 before authoring operations; 3/7 before graph compiler 8/9; 10–12 before remote 13–17; 19–21 before catalog 22; 23 optional SDK; 24/25 throughout; 26/27 before 28. 29/30 governance and security throughout.
+- Dependencies: 1–4 before authoring operations; 3/7 before graph compiler 8/9; 10–12 before remote 13–18; 20–22 before catalog 23; 19 templates and 24 optional SDK use pinned contracts; 25/26 throughout; 27/28 before 29. 30/31 security and governance throughout.
 - Record exact SHA, source/fixture, environment, expected/actual and remaining gaps. Qt offscreen/fixture, real server contract, real native UI, clean installer, physical WebRTC device and release evidence distinct.
 - Preserve source-available SASH 1.1 and actual third-party terms, CLA, material AI assistance disclosure and human review. No source merge, version/tag, release, external upload or production mutation. Update MANIFEST.sha256 for every change.
 
@@ -40,7 +40,9 @@ References: [Editor guide](EDITOR.md), [build guide](QT-CREATOR-BUILD-GUIDE.md),
 
 **Priority:** P0. **Ownership / inspect:** editor/src/MainWindow.cpp; editor/src/main.cpp; editor/CMakeLists.txt; EDITOR.md.
 
-**Contract:** Native application shell and component boundaries preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Native MainWindow composes one workspace/session and authoring surface; optional components are independent, server policy remains authoritative.
+
+**Dependencies:** None; feeds all native UI groups.
 
 ### 1.1 Own desktop session in MainWindow
 
@@ -80,7 +82,9 @@ References: [Editor guide](EDITOR.md), [build guide](QT-CREATOR-BUILD-GUIDE.md),
 
 **Priority:** P0. **Ownership / inspect:** editor/src/MainWindow.cpp; editor/src/DocumentCodec.cpp; editor/src/TemplateManager.cpp; editor/tests/tst_editor_core.cpp.
 
-**Contract:** Local workspace filesystem and project creation preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Local authoring operates only on selected canonical workspace/project roots and safe declared document paths; preserve user bytes under conflict or failed creation.
+
+**Dependencies:** 1; feeds 3–9, 19.
 
 ### 2.1 Resolve selected workspace root safely
 
@@ -110,7 +114,7 @@ References: [Editor guide](EDITOR.md), [build guide](QT-CREATOR-BUILD-GUIDE.md),
 
 **Implementation / acceptance:** Add local optimistic revision checking, file-change notification and a conflict dialog with reload/save-copy/merge options.
 
-**Reported issue:** [#141](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/141) — [Editor][P1] Prevent external local document changes from being overwritten. Reproduce current revision before implementation.
+**Reported issue:** [#141](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/141) — [Editor][P1] Prevent external local document changes from being overwritten. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -130,7 +134,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Define local byte and parse budgets, inspect size and use bounded reads; retain previous editor content if opening fails.
 
-**Reported issue:** [#142](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/142) — [Editor][P2] Bound local document loading before allocating buffers. Reproduce current revision before implementation.
+**Reported issue:** [#142](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/142) — [Editor][P2] Bound local document loading before allocating buffers. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -150,7 +154,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Validate canonical workspace containment and define symlink/reparse-point handling at open and save; use platform-safe filesystem primitives.
 
-**Reported issue:** [#143](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/143) — [Editor][P1] Enforce local workspace filesystem confinement. Reproduce current revision before implementation.
+**Reported issue:** [#143](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/143) — [Editor][P1] Enforce local workspace filesystem confinement. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -170,7 +174,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Stage initial files in a sibling temporary directory and publish only after validation; safely clean partial staging.
 
-**Reported issue:** [#147](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/147) — [Editor][P2] Make local project creation transactional. Reproduce current revision before implementation.
+**Reported issue:** [#147](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/147) — [Editor][P2] Make local project creation transactional. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -190,7 +194,9 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Priority:** P0. **Ownership / inspect:** editor/src/DocumentCodec.cpp; editor/src/CodeEditor.cpp; editor/src/MainWindow.cpp; editor/src/JsonHighlighter.cpp; editor/tests/tst_editor_core.cpp.
 
-**Contract:** Document codec JSON and authoritative validation preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** DocumentCodec preserves original encoding and revision, validates bounded JSON without ambiguity, and distinguishes structural checks from authoritative server schema.
+
+**Dependencies:** 2; feeds 4–8, 13.
 
 ### 3.1 Keep document bytes and revision consistent
 
@@ -220,7 +226,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Implement a strict duplicate-member detection pass and report source location; do not silently normalize ambiguous input.
 
-**Reported issue:** [#144](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/144) — [Editor][P2] Reject ambiguous duplicate JSON object members before editing. Reproduce current revision before implementation.
+**Reported issue:** [#144](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/144) — [Editor][P2] Reject ambiguous duplicate JSON object members before editing. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -240,7 +246,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Detect invalid encoding before conversion; support explicit recovery/encoding selection or refuse editing while preserving source.
 
-**Reported issue:** [#145](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/145) — [Editor][P2] Validate UTF-8 before converting local documents to editor text. Reproduce current revision before implementation.
+**Reported issue:** [#145](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/145) — [Editor][P2] Validate UTF-8 before converting local documents to editor text. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -260,7 +266,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Bundle versioned schemas or a safe server-compatible validator and show field-level diagnostics, including cross-fragment constraints.
 
-**Reported issue:** [#148](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/148) — [Editor][P2] Validate local projects against authoritative server schemas. Reproduce current revision before implementation.
+**Reported issue:** [#148](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/148) — [Editor][P2] Validate local projects against authoritative server schemas. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -280,7 +286,9 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Priority:** P0. **Ownership / inspect:** editor/src/MainWindow.cpp; editor/src/DocumentCodec.cpp; editor/src/ApiClient.cpp; editor/tests/tst_editor_ui.cpp.
 
-**Contract:** Document transactions revisions and recovery preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Local/remote document transactions preserve immutable base, working edits and explicit conflict/recovery; save acknowledgement tied to exact request snapshot.
+
+**Dependencies:** 2, 3, 11–12; feeds 5–9, 13.
 
 ### 4.1 Model base working and remote revisions
 
@@ -310,7 +318,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Implement bounded atomic autosave recovery snapshots keyed by workspace, document and base revision; use private storage and retention.
 
-**Reported issue:** [#146](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/146) — [Editor][P1] Add crash-recovery journal for unsaved documents. Reproduce current revision before implementation.
+**Reported issue:** [#146](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/146) — [Editor][P1] Add crash-recovery journal for unsaved documents. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -330,7 +338,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Retain the base revision and provide a three-way comparison and explicit merge/save-copy actions; never auto-force a save.
 
-**Reported issue:** [#149](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/149) — [Editor][P1] Provide explicit three-way merge for remote revision conflicts. Reproduce current revision before implementation.
+**Reported issue:** [#149](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/149) — [Editor][P1] Provide explicit three-way merge for remote revision conflicts. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -350,7 +358,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Implement or document unified logical edit transactions and mode-switch history behavior, keeping document identity boundaries.
 
-**Reported issue:** [#150](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/150) — [Editor][P2] Verify cross-mode undo and redo semantics. Reproduce current revision before implementation.
+**Reported issue:** [#150](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/150) — [Editor][P2] Verify cross-mode undo and redo semantics. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -370,7 +378,9 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Priority:** P1. **Ownership / inspect:** editor/src/CodeEditor.cpp; editor/src/JsonHighlighter.cpp; editor/src/MainWindow.cpp; editor/tests/tst_editor_ui.cpp.
 
-**Contract:** Code editor and diagnostics preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Code editor presents editable source and precise diagnostics; highlighting/validation do not mutate the document or block large-file interaction.
+
+**Dependencies:** 3, 4; integrates 6–8.
 
 ### 5.1 Preserve native code editing
 
@@ -400,7 +410,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Add debounced syntax/schema diagnostics with line/column markers and accessible error list; do not block typing.
 
-**Reported issue:** [#161](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/161) — [Editor][P2] Expose validation errors inline in the code editor. Reproduce current revision before implementation.
+**Reported issue:** [#161](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/161) — [Editor][P2] Expose validation errors inline in the code editor. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -420,7 +430,9 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Priority:** P1. **Ownership / inspect:** editor/src/VisualDesigner.cpp; editor/src/MainWindow.cpp; editor/tests/tst_editor_core.cpp; editor/tests/tst_editor_ui.cpp.
 
-**Contract:** Visual designer typed form and document tree preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Visual designer uses typed recursive model, stable selection and reversible edits of same document; no separate incompatible runtime representation.
+
+**Dependencies:** 3, 4; integrates 5.
 
 ### 6.1 Preserve searchable component palette
 
@@ -454,7 +466,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Use byte-budgeted history or structural deltas, with clear undo-limit indication and preserved selection state.
 
-**Reported issue:** [#151](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/151) — [Editor][P2] Bound visual designer undo history by bytes. Reproduce current revision before implementation.
+**Reported issue:** [#151](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/151) — [Editor][P2] Bound visual designer undo history by bytes. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -474,7 +486,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Profile large valid projects and use incremental updates/lazy expansion where justified; preserve expansion, selection and scroll.
 
-**Reported issue:** [#152](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/152) — [Editor][P2] Virtualize or incrementally update the visual document tree. Reproduce current revision before implementation.
+**Reported issue:** [#152](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/152) — [Editor][P2] Virtualize or incrementally update the visual document tree. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -494,7 +506,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Provide schema-aware rename preview and reference updates within a document; warn about unresolved external references.
 
-**Reported issue:** [#160](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/160) — [Editor][P2] Support safe structural renaming in the visual designer. Reproduce current revision before implementation.
+**Reported issue:** [#160](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/160) — [Editor][P2] Support safe structural renaming in the visual designer. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -514,7 +526,9 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Priority:** P0. **Ownership / inspect:** editor/src/GraphModel.cpp; editor/src/GraphModel.hpp; editor/src/NodeGraphEditor.cpp; EDITOR.md; editor/tests/tst_editor_core.cpp.
 
-**Contract:** Graph document schema and model invariants preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** GraphModel owns versioned bounded graph identity/edges and validity; design-only nodes remain explicit and canonical server schema is the reference.
+
+**Dependencies:** 3, 4; feeds 8–9.
 
 ### 7.1 Preserve graph storage contract
 
@@ -544,7 +558,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Use per-node schemas and typed property validation, with source node/field diagnostics and server parity tests.
 
-**Reported issue:** [#154](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/154) — [Editor][P2] Validate graph property schemas before compilation. Reproduce current revision before implementation.
+**Reported issue:** [#154](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/154) — [Editor][P2] Validate graph property schemas before compilation. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -564,7 +578,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Introduce migration registry and preview, preserve original bytes and reject unknown future versions without mutation.
 
-**Reported issue:** [#155](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/155) — [Editor][P2] Add graph schema version migration and recovery. Reproduce current revision before implementation.
+**Reported issue:** [#155](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/155) — [Editor][P2] Add graph schema version migration and recovery. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -584,7 +598,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Expose node input/output contracts, highlight compatible targets and reject invalid multiplicity/type combinations before commit.
 
-**Reported issue:** [#156](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/156) — [Editor][P2] Validate graph port compatibility in the connection UI. Reproduce current revision before implementation.
+**Reported issue:** [#156](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/156) — [Editor][P2] Validate graph port compatibility in the connection UI. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -610,7 +624,9 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Priority:** P0. **Ownership / inspect:** editor/src/GraphModel.cpp; editor/src/NodeGraphEditor.cpp; editor/src/MainWindow.cpp; editor/tests/tst_editor_core.cpp.
 
-**Contract:** Graph compiler and operation preview preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Compiler emits ordinary supported Forge configuration, deterministic preview and traceable diagnostics; no silent semantics drop or automatic deployment.
+
+**Dependencies:** 3, 4, 7; server contract 27.
 
 ### 8.1 Compile deterministic config fragment
 
@@ -640,7 +656,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Generate a non-persisted source map from fragment JSON pointers to node/property identifiers and navigate to the offending node.
 
-**Reported issue:** [#157](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/157) — [Editor][P2] Make graph compilation diagnostics traceable to source nodes. Reproduce current revision before implementation.
+**Reported issue:** [#157](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/157) — [Editor][P2] Make graph compilation diagnostics traceable to source nodes. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -660,7 +676,9 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Priority:** P1. **Ownership / inspect:** editor/src/NodeGraphEditor.cpp; editor/src/GraphModel.cpp; editor/tests/tst_editor_ui.cpp.
 
-**Contract:** Graph interaction undo and layout preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Graph canvas manipulates only valid model transactions, with deterministic navigation/undo/clipboard/layout and bounded rendering.
+
+**Dependencies:** 4, 7, 8; perf 26.
 
 ### 9.1 Preserve native canvas navigation
 
@@ -694,7 +712,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Introduce graph-specific undo commands for edits, moves, connections, deletes and auto-layout; preserve selection.
 
-**Reported issue:** [#153](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/153) — [Editor][P2] Add graph editor undo and redo transactions. Reproduce current revision before implementation.
+**Reported issue:** [#153](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/153) — [Editor][P2] Add graph editor undo and redo transactions. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -714,7 +732,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Use deterministic ordering and node-size-aware spacing; preserve explicit pinned nodes or provide a preview.
 
-**Reported issue:** [#158](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/158) — [Editor][P2] Make graph auto-layout deterministic and collision-aware. Reproduce current revision before implementation.
+**Reported issue:** [#158](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/158) — [Editor][P2] Make graph auto-layout deterministic and collision-aware. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -734,7 +752,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Define bounded versioned clipboard format, remap internal identifiers, validate edges and make paste atomic/undoable.
 
-**Reported issue:** [#159](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/159) — [Editor][P2] Add graph clipboard copy and paste with identity remapping. Reproduce current revision before implementation.
+**Reported issue:** [#159](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/159) — [Editor][P2] Add graph clipboard copy and paste with identity remapping. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -754,7 +772,9 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Priority:** P0. **Ownership / inspect:** editor/src/ConnectionDialog.cpp; editor/src/ApiClient.cpp; editor/src/EditorSettings.cpp; editor/tests/tst_editor_core.cpp.
 
-**Contract:** Remote connection profiles and TLS trust preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Connection profile isolates endpoint identity and credentials; TLS/loopback/proxy policy explicit, no origin or session confusion.
+
+**Dependencies:** 1; feeds 11–18, 23–24.
 
 ### 10.1 Validate endpoint canonical identity
 
@@ -784,7 +804,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Use OS keychain only with explicit opt-in, isolate by origin/account, and keep passwords and tokens out of QSettings/logs.
 
-**Reported issue:** [#163](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/163) — [Editor][P1] Add typed connection profile and secret storage policy. Reproduce current revision before implementation.
+**Reported issue:** [#163](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/163) — [Editor][P1] Add typed connection profile and secret storage policy. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -804,7 +824,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Support user-selected CA trust scoped to connection profile with hostname verification and visible trust diagnostics.
 
-**Reported issue:** [#164](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/164) — [Editor][P1] Allow explicit trusted enterprise CA configuration. Reproduce current revision before implementation.
+**Reported issue:** [#164](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/164) — [Editor][P1] Allow explicit trusted enterprise CA configuration. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -824,7 +844,9 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Priority:** P0. **Ownership / inspect:** editor/src/ApiClient.cpp; editor/src/ApiClient.hpp; editor/src/EditorSettings.hpp; editor/tests/tst_editor_core.cpp.
 
-**Contract:** ApiClient transport scheduling and response contract preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** ApiClient owns bounded generation-aware network requests and exactly one terminal result; typed response and safe GET retry only.
+
+**Dependencies:** 10; feeds 12–18.
 
 ### 11.1 Encode route segments safely
 
@@ -858,7 +880,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Parse bounded delta-seconds and HTTP-date hints, add jitter and preserve cancellation/generation checks.
 
-**Reported issue:** [#165](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/165) — [Editor][P2] Honor server throttling hints for safe GET retries. Reproduce current revision before implementation.
+**Reported issue:** [#165](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/165) — [Editor][P2] Honor server throttling hints for safe GET retries. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -878,7 +900,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Track monotonic operation deadline and total attempt budget, with explicit deadline error and remaining-time propagation.
 
-**Reported issue:** [#166](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/166) — [Editor][P2] Enforce total API request deadline across retries. Reproduce current revision before implementation.
+**Reported issue:** [#166](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/166) — [Editor][P2] Enforce total API request deadline across retries. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -898,7 +920,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Introduce total in-flight buffer budget, bounded concurrency and separate background/foreground scheduling.
 
-**Reported issue:** [#167](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/167) — [Editor][P2] Bound aggregate concurrent response buffers. Reproduce current revision before implementation.
+**Reported issue:** [#167](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/167) — [Editor][P2] Bound aggregate concurrent response buffers. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -918,7 +940,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Add typed or schema-based operation-specific validation before dispatch to UI; retain previous state on protocol failure.
 
-**Reported issue:** [#168](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/168) — [Editor][P2] Validate response shape per API operation. Reproduce current revision before implementation.
+**Reported issue:** [#168](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/168) — [Editor][P2] Validate response shape per API operation. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -938,7 +960,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Expose redacted diagnostic details and copyable request correlation IDs; bound retention and sanitize content.
 
-**Reported issue:** [#170](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/170) — [Editor][P2] Add operation-level request correlation diagnostics. Reproduce current revision before implementation.
+**Reported issue:** [#170](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/170) — [Editor][P2] Add operation-level request correlation diagnostics. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -964,7 +986,9 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Priority:** P0. **Ownership / inspect:** editor/src/ConnectionDialog.cpp; editor/src/ApiClient.cpp; editor/src/MainWindow.cpp; editor/src/TeamWorkspace.cpp; EDITOR.md.
 
-**Contract:** Authentication sessions founder and recovery preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Founder/worker auth and session transitions preserve unsaved work, reject malformed/stale credentials and never replace server authorization.
+
+**Dependencies:** 10, 11; feeds 13–18.
 
 ### 12.1 Keep Founder setup one time
 
@@ -994,7 +1018,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Define session-expired UX, preserve edit buffers and gate all remote operations until a valid new session is established.
 
-**Reported issue:** [#169](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/169) — [Editor][P1] Make authentication expiry recovery preserve unsaved work. Reproduce current revision before implementation.
+**Reported issue:** [#169](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/169) — [Editor][P1] Make authentication expiry recovery preserve unsaved work. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1014,7 +1038,9 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Priority:** P1. **Ownership / inspect:** editor/src/MainWindow.cpp; editor/src/ApiClient.cpp; editor/src/VisualDesigner.cpp; editor/tests/tst_editor_ui.cpp.
 
-**Contract:** Project browser navigation and remote validation preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Project/document navigation reflects scoped remote capabilities, stable selection and conditional saves without changing unrelated working buffers.
+
+**Dependencies:** 2–4, 10–12.
 
 ### 13.1 Preserve project/document selection
 
@@ -1044,7 +1070,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Restore selection and expansion by stable relative paths, and explicitly handle deleted items.
 
-**Reported issue:** [#162](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/162) — [Editor][P2] Preserve editor navigation state when refreshing document lists. Reproduce current revision before implementation.
+**Reported issue:** [#162](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/162) — [Editor][P2] Preserve editor navigation state when refreshing document lists. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1064,7 +1090,9 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Priority:** P0. **Ownership / inspect:** editor/src/TeamWorkspace.cpp; editor/src/ApiClient.cpp; EDITOR.md; editor/tests/run_server_contract.py.
 
-**Contract:** Team roles member administration and invitations preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Roles, rank, memberships and invitations are server-owned; Editor presents effective scope and explicit approved actions, not authority.
+
+**Dependencies:** 10–12; feeds 15–18.
 
 ### 14.1 Display member profile and effective scope
 
@@ -1094,7 +1122,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Provide explicit copy action with warning/expiry information, best-effort timed clearing only if clipboard content is unchanged, and no token in logs.
 
-**Reported issue:** [#187](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/187) — [Editor][P2] Protect invitation tokens copied to clipboard. Reproduce current revision before implementation.
+**Reported issue:** [#187](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/187) — [Editor][P2] Protect invitation tokens copied to clipboard. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1114,7 +1142,9 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Priority:** P1. **Ownership / inspect:** editor/src/TeamWorkspace.cpp; editor/src/ChatView.cpp; editor/src/ApiClient.cpp; editor/tests/tst_editor_ui.cpp.
 
-**Contract:** Spaces chat notes and collaboration preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Spaces, chat and notes bind all visible state to current room/project generation and preserve draft/scroll through bounded refresh.
+
+**Dependencies:** 10–14; 16 for files.
 
 ### 15.1 Qualify spaces availability
 
@@ -1144,7 +1174,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Implement server-compatible history pagination, stable message identity and preserved scroll anchors; handle expired cursors and room switches.
 
-**Reported issue:** [#186](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/186) — [Editor][P2] Add complete collaboration message history navigation. Reproduce current revision before implementation.
+**Reported issue:** [#186](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/186) — [Editor][P2] Add complete collaboration message history navigation. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1164,7 +1194,9 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Priority:** P0. **Ownership / inspect:** editor/src/ApiClient.cpp; editor/src/TeamWorkspace.cpp; editor/tests/tst_editor_core.cpp; editor/tests/run_server_contract.py.
 
-**Contract:** Attachment transfers and local file safety preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Attachment transfer is explicit, bounded and atomic at destination; protect source and destination identity, report uncertain remote effect.
+
+**Dependencies:** 2–4, 10–12, 14–15.
 
 ### 16.1 Select explicit local file
 
@@ -1194,7 +1226,9 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Priority:** P0. **Ownership / inspect:** editor/src/TeamWorkspace.cpp; editor/src/ApiClient.cpp; editor/tests/run_server_contract.py.
 
-**Contract:** Read-only database browser and audit preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Database browser and audit are read-only scoped projections, not arbitrary query/admin consoles; bounded typed page and large cell handling.
+
+**Dependencies:** 10–14.
 
 ### 17.1 Expose only server-declared resources
 
@@ -1224,7 +1258,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Expose supported pagination, ordering and truncation metadata; render large values on demand and retain authorization scope.
 
-**Reported issue:** [#188](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/188) — [Editor][P2] Add database browser pagination and stable row identity. Reproduce current revision before implementation.
+**Reported issue:** [#188](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/188) — [Editor][P2] Add database browser pagination and stable row identity. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1244,7 +1278,9 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Priority:** P1. **Ownership / inspect:** editor/src/TeamWorkspace.cpp; editor/src/ApiClient.cpp; editor/CMakeLists.txt; EDITOR.md; editor/tests/run_server_contract.py.
 
-**Contract:** Voice video calls and WebEngine lifecycle preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Calls use server-authorized ticket, off-record WebEngine or explicit browser fallback; actual signaling/media/permission support qualified separately.
+
+**Dependencies:** 10–12, 14–15.
 
 ### 18.1 Use scoped one-time call ticket
 
@@ -1270,17 +1306,19 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Two-party contract and denied permissions, camera/mic device behavior, actual NAT/TURN with approved environment; no performance claims from synthetic tests.
 
-### 18.7 Record template catalog scope
+### 18.7 Record documented call surface
 
 **Implementation / acceptance:** Keep documentary or historical fact separate from runtime qualification.
 
-**Baseline evidence only:** EDITOR.md lists eight bundled template families; actual boot smoke remains pending.
+**Baseline evidence only:** EDITOR.md describes optional Qt WebEngine and system-browser fallback; actual WebRTC and hosting qualification remains pending.
 
 ## 19.0 Template catalog generation and server validation
 
 **Priority:** P1. **Ownership / inspect:** editor/src/TemplateManager.cpp; editor/resources/templates/catalog.json; editor/tests/tst_editor_core.cpp; EDITOR.md.
 
-**Contract:** Template catalog generation and server validation preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Templates are versioned data, staged complete local projects and server-contract fixtures; no exampleApps tree merge or false boot guarantee.
+
+**Dependencies:** 2–4, 7–8, 27.
 
 ### 19.1 Preserve eight bundled templates
 
@@ -1310,7 +1348,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Add versioned template schema and validate required fields, supported server compatibility and fragment structure before project creation.
 
-**Reported issue:** [#183](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/183) — [Editor][P2] Validate template catalog schema and version compatibility. Reproduce current revision before implementation.
+**Reported issue:** [#183](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/183) — [Editor][P2] Validate template catalog schema and version compatibility. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1330,7 +1368,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Stage complete generated workspace, reject collisions and atomically publish or safely roll back; report cleanup failures.
 
-**Reported issue:** [#184](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/184) — [Editor][P2] Make template generation rollback and collision handling explicit. Reproduce current revision before implementation.
+**Reported issue:** [#184](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/184) — [Editor][P2] Make template generation rollback and collision handling explicit. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1350,7 +1388,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Generate every bundled template in CI, validate and boot it in a temporary server, then smoke-test advertised endpoints.
 
-**Reported issue:** [#185](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/185) — [Editor][P2] Add reproducible template server contract fixtures. Reproduce current revision before implementation.
+**Reported issue:** [#185](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/185) — [Editor][P2] Add reproducible template server contract fixtures. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1366,17 +1404,19 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/Editor/edit
 
 Static-review finding: reproduce and validate before changing behavior. Priority is engineering impact, not CVSS.
 
-### 19.10 Record plugin API v2 header
+### 19.10 Record template catalog scope
 
 **Implementation / acceptance:** Keep documentary or historical fact separate from runtime qualification.
 
-**Baseline evidence only:** editor/include/forgeeditor/IEditorPlugin.hpp declares API v2 and IID /2.0.
+**Baseline evidence only:** EDITOR.md lists eight bundled template families; actual boot smoke remains pending.
 
 ## 20.0 Native plugin SDK and host contract
 
 **Priority:** P0. **Ownership / inspect:** editor/include/forgeeditor/IEditorPlugin.hpp; editor/src/PluginManager.cpp; editor/plugins/README.md.
 
-**Contract:** Native plugin SDK and host contract preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Plugin API v2 exposes reviewed native host contributions; validate actual binary ABI and disclose in-process user authority.
+
+**Dependencies:** 1, 3, 7; feeds 21–23.
 
 ### 20.1 Document existing API v2
 
@@ -1406,7 +1446,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Define and validate supported platform/architecture/Qt ABI metadata before activation, with clear compatibility diagnostics.
 
-**Reported issue:** [#178](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/178) — [Editor][P2] Make native plugin ABI compatibility checks actionable. Reproduce current revision before implementation.
+**Reported issue:** [#178](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/178) — [Editor][P2] Make native plugin ABI compatibility checks actionable. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1426,7 +1466,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Document enforceable versus advisory permissions, show publisher and requested capabilities in enable confirmation, and make high-risk consent explicit.
 
-**Reported issue:** [#179](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/179) — [Editor][P1] Clarify native plugin permissions and trust boundaries. Reproduce current revision before implementation.
+**Reported issue:** [#179](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/179) — [Editor][P1] Clarify native plugin permissions and trust boundaries. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1442,17 +1482,19 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/Editor/edit
 
 Static-review finding: reproduce and validate before changing behavior. Priority is engineering impact, not CVSS.
 
-### 20.9 Record documented archive limits
+### 20.9 Record plugin API v2 header
 
 **Implementation / acceptance:** Keep documentary or historical fact separate from runtime qualification.
 
-**Baseline evidence only:** editor/plugins/README.md states 256 entries, 64 MiB archive/file and 128 MiB extracted; no new parser test.
+**Baseline evidence only:** editor/include/forgeeditor/IEditorPlugin.hpp declares API v2 and IID /2.0.
 
 ## 21.0 Plugin installation archive integrity and portability
 
 **Priority:** P0. **Ownership / inspect:** editor/src/PluginManager.cpp; editor/src/SafeZipReader.cpp; editor/tests/ZipFixtureWriter.hpp; editor/tests/tst_editor_core.cpp.
 
-**Contract:** Plugin installation archive integrity and portability preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** SafeZipReader and installer own bounded untrusted archive extraction and digest checks; explicit publisher trust and transactional upgrade are distinct.
+
+**Dependencies:** 2, 20; feeds 22.
 
 ### 21.1 Preserve archive limits
 
@@ -1486,7 +1528,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Introduce optional signed plugin manifest verification with pinned publisher keys and clear trust/revocation policy; require explicit consent for unsigned local packages.
 
-**Reported issue:** [#174](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/174) — [Editor][P1] Verify independent plugin publisher authenticity. Reproduce current revision before implementation.
+**Reported issue:** [#174](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/174) — [Editor][P1] Verify independent plugin publisher authenticity. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1506,7 +1548,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Stage and validate an upgrade before activation, retain last known working version and provide rollback without deleting user data.
 
-**Reported issue:** [#175](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/175) — [Editor][P1] Make plugin upgrades transactional with rollback. Reproduce current revision before implementation.
+**Reported issue:** [#175](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/175) — [Editor][P1] Make plugin upgrades transactional with rollback. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1526,7 +1568,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Add libFuzzer or equivalent harness with sanitizer CI and a corpus of bounded malformed archive fixtures.
 
-**Reported issue:** [#180](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/180) — [Editor][P1] Fuzz ZIP parsing and decompression boundaries. Reproduce current revision before implementation.
+**Reported issue:** [#180](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/180) — [Editor][P1] Fuzz ZIP parsing and decompression boundaries. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1546,7 +1588,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Define portable path policy and test case folding, reserved device names and Unicode normalization collisions before installation.
 
-**Reported issue:** [#181](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/181) — [Editor][P2] Test plugin installation portability of filenames. Reproduce current revision before implementation.
+**Reported issue:** [#181](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/181) — [Editor][P2] Test plugin installation portability of filenames. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1566,7 +1608,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Move eligible work off the GUI thread with progress, cancellation and atomic cleanup while respecting QObject thread affinity.
 
-**Reported issue:** [#182](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/182) — [Editor][P2] Bound plugin archive import UI latency. Reproduce current revision before implementation.
+**Reported issue:** [#182](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/182) — [Editor][P2] Bound plugin archive import UI latency. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1586,7 +1628,9 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Priority:** P0. **Ownership / inspect:** editor/src/PluginManager.cpp; editor/src/MainWindow.cpp; editor/src/main.cpp; editor/tests/tst_editor_core.cpp.
 
-**Contract:** Plugin activation safe mode and unload lifecycle preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Discovery/import do not execute code; activation, contribution lifetime, shutdown and recovery are explicitly owned and safe mode remains available.
+
+**Dependencies:** 20, 21.
 
 ### 22.1 Require explicit per-ID enablement
 
@@ -1616,7 +1660,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Track unload outcomes and plugin-owned UI objects, require restart if safe unload is impossible, and avoid marking failed unload as complete.
 
-**Reported issue:** [#176](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/176) — [Editor][P2] Handle native plugin unload failures explicitly. Reproduce current revision before implementation.
+**Reported issue:** [#176](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/176) — [Editor][P2] Handle native plugin unload failures explicitly. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1636,7 +1680,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Record startup phase and last attempted plugin, offer a no-plugins safe-mode launch and explicit re-enable workflow.
 
-**Reported issue:** [#177](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/177) — [Editor][P1] Provide safe mode for native plugin startup failures. Reproduce current revision before implementation.
+**Reported issue:** [#177](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/177) — [Editor][P1] Provide safe mode for native plugin startup failures. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1656,7 +1700,9 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Priority:** P1. **Ownership / inspect:** editor/src/PluginCatalogClient.cpp; editor/src/PluginManager.cpp; editor/plugins/README.md.
 
-**Contract:** Forge-backed plugin catalog client preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Forge catalog is bounded reviewed metadata, not an automatic installer; stale response, origin and publisher trust managed separately.
+
+**Dependencies:** 10, 11, 20–22.
 
 ### 23.1 Preserve catalog as metadata source
 
@@ -1686,7 +1732,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Assign request generation and origin identity, cancel superseded requests and suppress stale result/error signals.
 
-**Reported issue:** [#171](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/171) — [Editor][P2] Make plugin catalog fetch generation-aware. Reproduce current revision before implementation.
+**Reported issue:** [#171](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/171) — [Editor][P2] Make plugin catalog fetch generation-aware. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1706,7 +1752,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Centralize terminal signal delivery and cleanup so every request produces exactly one outcome, including TLS failure and cancellation.
 
-**Reported issue:** [#172](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/172) — [Editor][P2] Guarantee one terminal outcome per catalog request. Reproduce current revision before implementation.
+**Reported issue:** [#172](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/172) — [Editor][P2] Guarantee one terminal outcome per catalog request. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1726,7 +1772,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Implement bounded server-compatible pagination with stable plugin/version deduplication, total cap and cancellation.
 
-**Reported issue:** [#173](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/173) — [Editor][P2] Add catalog pagination and bounded refresh policy. Reproduce current revision before implementation.
+**Reported issue:** [#173](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/173) — [Editor][P2] Add catalog pagination and bounded refresh policy. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1746,7 +1792,9 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Priority:** P1. **Ownership / inspect:** editor/src/PythonSdkPanel.cpp; editor/src/ApiClient.cpp; EDITOR.md; editor/tests/tst_editor_core.cpp.
 
-**Contract:** Python SDK panel and generated examples preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Python SDK panel generates secret-safe versioned snippets and runs bounded optional interpreter checks, never owns SDK runtime.
+
+**Dependencies:** 10, 11; pinned SDK contract 27.
 
 ### 24.1 Generate typed sync/async snippets
 
@@ -1780,7 +1828,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Consume stdout/stderr incrementally into bounded buffers and stop or truncate safely at a configured limit; retain timeout and error handling.
 
-**Reported issue:** [#189](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/189) — [Editor][P2] Bound Python subprocess output during SDK checks. Reproduce current revision before implementation.
+**Reported issue:** [#189](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/189) — [Editor][P2] Bound Python subprocess output during SDK checks. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1800,7 +1848,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Use one policy for endpoint validation and generation, require explicit opt-in for insecure HTTP, and test each generated mode against installed SDK.
 
-**Reported issue:** [#190](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/190) — [Editor][P2] Align generated Python snippets with endpoint security settings. Reproduce current revision before implementation.
+**Reported issue:** [#190](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/190) — [Editor][P2] Align generated Python snippets with endpoint security settings. Issue priority [P2]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1820,7 +1868,9 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Priority:** P1. **Ownership / inspect:** editor/resources/styles/dark.qss; editor/src/UiSizing.hpp; editor/src/EditorSettings.cpp; editor/src/MainWindow.cpp; editor/tests/tst_editor_ui.cpp.
 
-**Contract:** Design system accessibility and settings preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Amber Gold/Graphite design, native settings and accessible keyboard/visual behavior apply across all modes; unfinished choices not exposed as working.
+
+**Dependencies:** 1, 5–9, 13–18.
 
 ### 25.1 Preserve Amber Gold and Graphite Gray
 
@@ -1854,7 +1904,9 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Priority:** P1. **Ownership / inspect:** editor/src/MainWindow.cpp; editor/src/VisualDesigner.cpp; editor/src/NodeGraphEditor.cpp; editor/src/ApiClient.cpp; editor/src/SafeZipReader.cpp.
 
-**Contract:** Performance resource ownership and responsiveness preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Resource lifetime follows document/session/plugin ownership; measure actual GUI responsiveness and unload only inactive optional resources.
+
+**Dependencies:** All UI/network groups.
 
 ### 26.1 Establish workload and metrics
 
@@ -1884,17 +1936,19 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Arch/CachyOS primary hands-on, actual Windows/macOS kits and WebEngine resources; report evidence not theoretical gain.
 
-### 26.8 Record historical CI evidence
+### 26.8 Record native request worker declaration
 
 **Implementation / acceptance:** Keep documentary or historical fact separate from runtime qualification.
 
-**Baseline evidence only:** Editor build #34 and CodeQL #34 succeeded at audit SHA.
+**Baseline evidence only:** editor/src/ApiClient.hpp declares QThreadPool and shared ownership primitives; no actual GUI performance improvement is certified.
 
 ## 27.0 Cross-platform build tests and server contract
 
 **Priority:** P0. **Ownership / inspect:** CMakeLists.txt; editor/CMakeLists.txt; editor/tests; .github/workflows/editor-build.yml; .github/workflows/editor-codeql.yml.
 
-**Contract:** Cross-platform build tests and server contract preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Native tests and separate pinned main/SDK contracts distinguish Qt offscreen, actual server, real desktop and install evidence; branch ownership remains strict.
+
+**Dependencies:** All relevant groups; gates 28–29.
 
 ### 27.1 Qualify clean C++20 build
 
@@ -1924,11 +1978,15 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Editor build #34 and CodeQL #34 successful on audit SHA; no current execution claimed.
 
+**Baseline evidence only:** Editor build #34 and CodeQL #34 succeeded at audit SHA; no fresh run.
+
 ## 28.0 Installer portable packages and upgrade integrity
 
 **Priority:** P0. **Ownership / inspect:** editor/packaging/qtifw; editor/packaging/linux; editor/packaging/windows; editor/packaging/validate-release.py; QT-CREATOR-BUILD-GUIDE.md.
 
-**Contract:** Installer portable packages and upgrade integrity preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Installer and portable package staging preserve user data across clean install, update and uninstall; binary structure and real installation differ.
+
+**Dependencies:** 27; gates 29.
 
 ### 28.1 Qualify Linux portable runtime
 
@@ -1962,7 +2020,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Extend release CI with isolated VM/container or runner smoke tests for Windows, Linux and macOS installers, including upgrade data preservation and dependency detection.
 
-**Reported issue:** [#191](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/191) — [Editor][P1] Gate desktop releases on clean-machine installer and upgrade tests. Reproduce current revision before implementation.
+**Reported issue:** [#191](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/191) — [Editor][P1] Gate desktop releases on clean-machine installer and upgrade tests. Issue priority [P1]; reproduce against current revision before implementation.
 
 **Reported context / source:**
 
@@ -1978,21 +2036,25 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/Editor/edit
 
 Static-review finding: reproduce and validate before changing behavior. Priority is engineering impact, not CVSS.
 
-### 28.9 Record current release/license metadata
+### 28.9 Record artifact validation contract
 
 **Implementation / acceptance:** Keep documentary or historical fact separate from runtime qualification.
 
-**Baseline evidence only:** editor-v0.5.2 prerelease exists; LICENSE-METADATA.json declares SASH 1.1; no current qualification.
+**Baseline evidence only:** editor/packaging/validate-release.py checks six platforms, exact SHA/run/version/branch and call-client revision 2; not clean-machine installation.
 
 ## 29.0 Release integrity distribution and license
 
 **Priority:** P0. **Ownership / inspect:** editor/packaging/check-publication.py; editor/packaging/stage-notices.py; RELEASE.md; RELEASE_ASSETS.md; RELEASE_CHECKLIST.md; LICENSE-METADATA.json.
 
-**Contract:** Release integrity distribution and license preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Official Editor artifacts bind exact build SHA, checksums and component suite; source license and third-party duties remain unchanged, no publication implied.
+
+**Dependencies:** 27, 28.
 
 ### 29.1 Record published component baseline
 
 **Implementation / acceptance:** editor-v0.5.2 prerelease published 2026-11-14; no new release authorization, actual tag source distinguished from current branch.
+
+**Baseline evidence only:** editor-v0.5.2 prerelease published 2026-11-14; current SASH 1.1 metadata. No new release authority.
 
 ### 29.2 Validate exact build and publication
 
@@ -2022,7 +2084,9 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Priority:** P0. **Ownership / inspect:** SECURITY.md; editor/src/ApiClient.cpp; editor/src/DocumentCodec.cpp; editor/src/PluginManager.cpp; editor/src/TeamWorkspace.cpp.
 
-**Contract:** Security privacy and failure recovery preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Threat model protects workspace, remote credentials, archives, subprocess and call surfaces; all authority scoped and user data local by default.
+
+**Dependencies:** All groups, P0 throughout.
 
 ### 30.1 Maintain trust boundary inventory
 
@@ -2052,7 +2116,9 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Priority:** P2. **Ownership / inspect:** AGENTS.md; ARCHITECTURE.md; ROADMAP.md; EDITOR.md; GOVERNANCE.md; AI_USAGE_POLICY.md.
 
-**Contract:** Long-term product direction and governance preserves workspace/document/session identity, explicit trust and bounded native resource ownership. Keep server authorization and canonical schema on main; test applicable failure and recovery paths.
+**Contract:** Future native authoring and plugin/management capabilities follow canonical server contracts, stable brief IDs and owner-governed release decisions.
+
+**Dependencies:** All groups.
 
 ### 31.1 Maintain stable brief identities
 
