@@ -114,6 +114,17 @@ async def _gather_owned(tasks: Sequence[asyncio.Task[T]]) -> list[T]:
         raise
 
 
+def _close_sync_clients(clients: Iterable[ForgeClient]) -> Exception | None:
+    first_error: Exception | None = None
+    for client in clients:
+        try:
+            client.close()
+        except Exception as exc:
+            if first_error is None:
+                first_error = exc
+    return first_error
+
+
 class ForgeCluster:
     """Failover/routing facade for horizontally deployed Forge services."""
 
@@ -133,21 +144,20 @@ class ForgeCluster:
         self.endpoints = tuple(endpoints)
         self.strategy = RoutingStrategy(strategy)
         self.circuit_breaker = circuit_breaker or CircuitBreakerPolicy()
-        self._clients = {
-            endpoint.name: (
-                client_factory(endpoint)
-                if client_factory
-                else ForgeClient(
-                    endpoint.base_url,
-                    api_key=endpoint.api_key,
-                    allow_insecure_http=endpoint.allow_insecure_http,
-                )
-            )
-            for endpoint in self.endpoints
-        }
         self._states = {endpoint.name: _EndpointState() for endpoint in self.endpoints}
         self._cursor = 0
         self._lock = threading.Lock()
+        self._clients: dict[str, ForgeClient] = {}
+        try:
+            for endpoint in self.endpoints:
+                self._clients[endpoint.name] = (
+                    client_factory(endpoint)
+                    if client_factory is not None
+                    else ForgeClient(endpoint.base_url, api_key=endpoint.api_key, allow_insecure_http=endpoint.allow_insecure_http)
+                )
+        except BaseException:
+            _close_sync_clients(self._clients.values())
+            raise
 
     def _available(self) -> list[ForgeEndpoint]:
         now = time.monotonic()
@@ -285,13 +295,7 @@ class ForgeCluster:
         return result
 
     def close(self) -> None:
-        first_error: Exception | None = None
-        for client in self._clients.values():
-            try:
-                client.close()
-            except Exception as exc:
-                if first_error is None:
-                    first_error = exc
+        first_error = _close_sync_clients(self._clients.values())
         if first_error is not None:
             raise first_error
 
@@ -300,6 +304,17 @@ class ForgeCluster:
 
     def __exit__(self, *_args: Any) -> None:
         self.close()
+
+
+def _async_endpoint_client(endpoint: ForgeEndpoint) -> AsyncForgeClient:
+    return AsyncForgeClient(endpoint.base_url, api_key=endpoint.api_key, allow_insecure_http=endpoint.allow_insecure_http)
+
+
+async def _close_async_clients(clients: Iterable[AsyncForgeClient]) -> list[Any]:
+    async def close(client: AsyncForgeClient) -> None:
+        await client.aclose()
+
+    return await wait_owned(asyncio.gather(*(close(client) for client in clients), return_exceptions=True))
 
 
 class AsyncForgeCluster:
@@ -321,21 +336,35 @@ class AsyncForgeCluster:
         self.endpoints = tuple(endpoints)
         self.strategy = RoutingStrategy(strategy)
         self.circuit_breaker = circuit_breaker or CircuitBreakerPolicy()
-        self._clients = {
-            endpoint.name: (
-                client_factory(endpoint)
-                if client_factory
-                else AsyncForgeClient(
-                    endpoint.base_url,
-                    api_key=endpoint.api_key,
-                    allow_insecure_http=endpoint.allow_insecure_http,
-                )
-            )
-            for endpoint in self.endpoints
-        }
+        factory = client_factory if client_factory is not None else _async_endpoint_client
+        self._clients = {endpoint.name: factory(endpoint) for endpoint in self.endpoints}
         self._states = {endpoint.name: _EndpointState() for endpoint in self.endpoints}
         self._cursor = 0
         self._lock = asyncio.Lock()
+
+    @classmethod
+    async def create(
+        cls,
+        endpoints: Sequence[ForgeEndpoint],
+        *,
+        strategy: RoutingStrategy = RoutingStrategy.ROUND_ROBIN,
+        circuit_breaker: CircuitBreakerPolicy | None = None,
+        client_factory: Callable[[ForgeEndpoint], AsyncForgeClient] | None = None,
+    ) -> AsyncForgeCluster:
+        """Build a cluster and drain earlier clients if a later factory raises."""
+        factory = client_factory if client_factory is not None else _async_endpoint_client
+        acquired: list[AsyncForgeClient] = []
+
+        def acquire(endpoint: ForgeEndpoint) -> AsyncForgeClient:
+            client = factory(endpoint)
+            acquired.append(client)
+            return client
+
+        try:
+            return cls(endpoints, strategy=strategy, circuit_breaker=circuit_breaker, client_factory=acquire)
+        except BaseException:
+            await _close_async_clients(acquired)
+            raise
 
     async def _ordered(self, routing_key: str | None) -> list[ForgeEndpoint]:
         now = time.monotonic()
@@ -452,7 +481,7 @@ class AsyncForgeCluster:
         return dict(await _gather_owned([asyncio.create_task(health(endpoint)) for endpoint in self.endpoints]))
 
     async def aclose(self) -> None:
-        results = await wait_owned(asyncio.gather(*(client.aclose() for client in self._clients.values()), return_exceptions=True))
+        results = await _close_async_clients(self._clients.values())
         for result in results:
             if isinstance(result, BaseException):
                 raise result

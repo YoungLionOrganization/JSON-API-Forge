@@ -900,6 +900,8 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Track successfully created clients and close all on later failure, preserve original exception and bounded cleanup.
 
+**Verification evidence:** Partial for 12.3 and 12.7. Linux x86_64 CPython 3.13.5, 5f2bda74401d05951181493657fcbed5577d60b3 plus enterprise.py. Six cases in tests/test_cluster_lifecycle.py failed before implementation. `pytest -q --cov=json_api_forge --cov-report=json` passed 347, skipped 4. Factory failure at the second or fourth endpoint closed each earlier client once, preserved the original failure even with a cleanup error and drained async cleanup on repeated cancellation. Async rollback requires awaited AsyncForgeCluster.create. Direct synchronous construction of AsyncForgeCluster cannot await disposal. Factories must supply distinct clients with bounded close methods. CI pending.
+
 ### 12.4 Qualify sync/async context manager
 
 **Implementation / acceptance:** Close every owned endpoint transport exactly once, cancellation-safe cleanup, no request after cluster closed.

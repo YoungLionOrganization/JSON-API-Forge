@@ -206,3 +206,85 @@ async def test_repeated_caller_cancellation_does_not_interrupt_bulk_cleanup() ->
         finally:
             release_cleanup.set()
             await asyncio.gather(pending, return_exceptions=True)
+
+
+@pytest.mark.parametrize("fail_at", [1, 3])
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_factory_failure_rolls_back_once_and_preserves_error(fail_at, asynchronous):
+    endpoints = [ForgeEndpoint(str(index), f"https://node{index}.test") for index in range(4)]
+    closed = []
+    failure = RuntimeError("factory failure")
+
+    class Client:
+        def __init__(self, name):
+            self.name = name
+
+        def close(self):
+            closed.append(self.name)
+            if self.name == "0":
+                raise OSError("close failed")
+
+        async def aclose(self):
+            await asyncio.sleep(0)
+            self.close()
+
+    def factory(endpoint):
+        if endpoint == endpoints[fail_at]:
+            raise failure
+        return Client(endpoint.name)
+
+    with pytest.raises(RuntimeError, match="factory failure") as raised:
+        if asynchronous:
+            await AsyncForgeCluster.create(endpoints, client_factory=factory)
+        else:
+            ForgeCluster(endpoints, client_factory=factory)
+    assert raised.value is failure
+    assert sorted(closed) == [endpoint.name for endpoint in endpoints[:fail_at]]
+
+
+async def test_async_factory_rollback_is_drained_before_cancellation():
+    started = asyncio.Event()
+    release = asyncio.Event()
+    closed = []
+
+    class Client:
+        async def aclose(self):
+            started.set()
+            await release.wait()
+            closed.append(1)
+
+    def factory(endpoint):
+        if endpoint == ENDPOINTS[1]:
+            raise RuntimeError("factory failure")
+        return Client()
+
+    task = asyncio.create_task(AsyncForgeCluster.create(ENDPOINTS, client_factory=factory))
+    try:
+        await asyncio.wait_for(started.wait(), 2)
+        task.cancel()
+        await asyncio.sleep(0)
+        task.cancel()
+        await asyncio.sleep(0)
+        assert not task.done()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert closed == [1]
+    finally:
+        release.set()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_transactional_cluster_transfers_ownership_on_success():
+    closed = []
+
+    class Client:
+        def __init__(self, name):
+            self.name = name
+
+        async def aclose(self):
+            closed.append(self.name)
+
+    async with await AsyncForgeCluster.create(ENDPOINTS, client_factory=lambda ep: Client(ep.name)):
+        assert not closed
+    assert sorted(closed) == ["first", "second"]

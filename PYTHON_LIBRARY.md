@@ -17,6 +17,12 @@ The SDK and the Forge server are separate distributions. Install the server from
 
 All response objects expose the decoded data, HTTP status, server request ID, idempotent replay marker and cache status. Transport, HTTP, response-size, session and cluster failures use typed exceptions.
 
+## Cluster ownership
+
+Give each endpoint its own client. The factory owns unfinished allocations until it returns a client, then the cluster owns that client. `ForgeCluster(...)` closes previously returned clients on factory failure. For async construction use `async with await AsyncForgeCluster.create(endpoints, client_factory=factory) as cluster:` to await rollback before an error escapes. The existing synchronous `AsyncForgeCluster(...)` constructor cannot await cleanup if a later client fails. Migrate fallible factories to `create`.
+
+Cleanup attempts all acquired clients and preserves the factory error if a close fails. Cancellation during async rollback propagates after cleanup. Custom close methods must finish in bounded time.
+
 ## Retry and routing rules
 
 With `RetryPolicy`, only GET, HEAD and OPTIONS retry by default. Clusters fail over only these reads. Existing callers relying on PUT, DELETE or keyed writes being replayed must now reconcile uncertain outcomes before resubmitting.
