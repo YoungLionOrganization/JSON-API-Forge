@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -828,10 +829,35 @@ def _check_json_depth(data: bytes) -> None:
             depth = max(0, depth - 1)
 
 
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise _DuplicateMemberError
+    return result
+
+
+class _DuplicateMemberError(ValueError):
+    pass
+
+
+def _finite_json_float(token: str) -> float:
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError("non-finite number")
+    return value
+
+
 def _parse_config_json(path: Path, data: bytes) -> dict[str, Any]:
     _check_json_depth(data)
     try:
-        value = json.loads(data.decode("utf-8"))
+        value = json.loads(
+            data.decode("utf-8"),
+            object_pairs_hook=_unique_json_object,
+            parse_float=_finite_json_float,
+            parse_constant=_finite_json_float,
+        )
+    except _DuplicateMemberError as exc:
+        raise RuntimeError(f"Invalid JSON in {path}: duplicate object member") from exc
     except json.JSONDecodeError as exc:
         raise RuntimeError(f"Invalid JSON in {path}: line {exc.lineno}, column {exc.colno}") from exc
     except ValueError as exc:

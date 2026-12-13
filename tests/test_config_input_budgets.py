@@ -74,3 +74,50 @@ def test_invalid_json_diagnostics_do_not_echo_payload(tmp_path):
     with pytest.raises(RuntimeError, match="Invalid JSON") as error:
         config._load_json(path)
     assert "private-value" not in str(error.value)
+
+
+@pytest.mark.parametrize("number", ["NaN", "Infinity", "-Infinity", "1e999", "-1e999"])
+def test_nonfinite_numbers_rejected_before_merge(tmp_path, number):
+    path = tmp_path / "numbers.json"
+    path.write_text('{"private-value": [' + number + "]}", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="Invalid JSON") as error:
+        config._load_json(path)
+    assert "private-value" not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        '{"private-value":1,"private-value":2}',
+        r'{"nested":[{"private-value":1,"private-\u0076alue":2}]}',
+    ],
+)
+def test_duplicate_decoded_names_are_rejected_without_echoing_them(tmp_path, document):
+    path = tmp_path / "duplicate.json"
+    path.write_text(document, encoding="utf-8")
+    with pytest.raises(RuntimeError, match="duplicate") as error:
+        config._load_json(path)
+    assert "private-value" not in str(error.value)
+
+
+def test_duplicate_in_fragment_isolated_from_independent_project(tmp_path):
+    directory = project(tmp_path)
+    fragment = directory / "config/10-settings.json"
+    fragment.write_text('{"name":"before","name":"after"}', encoding="utf-8")
+    healthy = tmp_path / "Healthy"
+    healthy.mkdir()
+    manifest = json.loads((directory / "app.json").read_text(encoding="utf-8"))
+    (healthy / "app.json").write_text(json.dumps(dict(manifest, slug="healthy")), encoding="utf-8")
+    with pytest.raises(RuntimeError, match="duplicate"):
+        config.load_config(tmp_path)
+    loaded, issues = config.load_config_resilient(tmp_path)
+    assert [item.slug for item in loaded.projects] == ["healthy"]
+    assert set(issues) == {"Notes"}
+    fragment.write_text('{"name":"after"}', encoding="utf-8")
+    assert {item.name for item in config.load_config(tmp_path).projects} == {"Notes", "after"}
+
+
+def test_finite_numbers_and_distinct_objects_round_trip(tmp_path):
+    path = tmp_path / "valid.json"
+    path.write_text('{"items":[{"n":1.5e308},{"n":123456789012345678901}]}', encoding="utf-8")
+    assert config._load_json(path) == {"items": [{"n": 1.5e308}, {"n": 123456789012345678901}]}

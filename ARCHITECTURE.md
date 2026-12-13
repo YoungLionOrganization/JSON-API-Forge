@@ -66,6 +66,8 @@ Primary references: [source architecture](docs/01-Architecture.md), [config](doc
 
 **Implementation / acceptance:** Preserve 2 MiB file and 256 fragments per app documented limits; validate aggregate bytes, object depth/count, symlink/canonical path and finite values before parse/merge; test regression at exact limits.
 
+**Verification evidence:** Partial for 1.4–1.5 on 5f92c395a5b79a5e866b348c111714e3fd79e013 plus framework/config.py changes. Linux x86_64, CPython 3.13.5, temporary projects in tests/test_config_input_budgets.py. `pytest -q tests/test_config*.py` passed 23 tests after eight new cases failed on baseline. The parser rejected duplicate decoded members and nonfinite numbers before merge, preserved overrides across fragments and isolated the invalid project. Separate object-count limits and full boundary qualification remain open.
+
 ### 1.6 Validate names and route collisions
 
 **Implementation / acceptance:** Normalized slug/prefix, case/Unicode filesystem collision and reserved route detection; reject conflicting app/graph/hook paths before startup.
