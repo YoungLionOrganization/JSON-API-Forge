@@ -1676,9 +1676,13 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Require string keys or explicit collision-safe policy; no str coercion merging 1 and '1'; nested collisions rejected.
 
+**Verification evidence:** 27614ffe93f686865bdb762e08301527ffb846f8 plus integrations/ddm.py and younglion.py. Linux x86_64, CPython 3.13.5. Eleven cases failed on baseline. `pytest -q --cov=json_api_forge --cov-report=json` passed 359, skipped 4. tests/test_ddm_conversion.py verifies nested non-string keys and integer/string collisions fail before sync/async HTTP dispatch. A separate YoungLion 0.1.2 MockTransport echo preserved a nested mapping, list, boolean and request ID. No binary conformance claim.
+
 ### 22.4 Bound recursive conversion
 
 **Implementation / acceptance:** Track depth, item and byte ceilings and identity cycles, reject self/cyclic to_dict and unsupported values, no unbounded recursion.
+
+**Verification evidence:** Same revision, environment and command as 22.3. tests/test_ddm_conversion.py passed boundary, active-path cycle, repeated reference, recursive adapter and invalid numeric/text fixtures. The byte limit covers UTF-8 names and values only. Third-party adapter internals and serialized request sizes remain outside this check.
 
 ### 22.5 Preserve response root fidelity
 

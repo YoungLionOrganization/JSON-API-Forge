@@ -76,7 +76,13 @@ These controls reduce common client-side mistakes; they do not replace server au
 
 ## Optional YoungLion/DDM adapters
 
-Both extras install the compatible YoungLion 0.1.x line lazily:
+Both extras install YoungLion 0.1.x. The SDK imports it on demand.
+
+DDM and YoungLion request bodies require unique string keys at every level. Convert non-string keys explicitly and check for collisions before sending. Values may be JSON scalars, mappings, lists, tuples or trusted adapters implementing `to_dict()`. Cycles, nonfinite numbers and unsupported types raise `ForgeIntegrationError` before dispatch. Reusing an acyclic object in different branches is allowed.
+
+Conversion allows 64 nested steps, 100,000 visits including containers and adapter results, and 8 MiB of UTF-8 text across names and string values. These limits cover the SDK traversal. They cannot bound work performed internally by custom adapters or predict the exact encoded HTTP body size. Non-object responses still use the existing `{"value": ...}` wrapper, so the original root type may be ambiguous.
+
+Install either extra:
 
 ```bash
 python -m pip install "json-api-forge-client[younglion]"

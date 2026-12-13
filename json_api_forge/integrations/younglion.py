@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from ..client import ForgeClient, _route, _segment
-from .ddm import DDMForgeClient, _plain
+from .ddm import DDMForgeClient
 
 
 class YoungLionForgeClient(DDMForgeClient):
@@ -14,7 +14,7 @@ class YoungLionForgeClient(DDMForgeClient):
         return self.request(
             "POST",
             f"api/{_segment(project)}/v1/{_route(resource)}",
-            json_body=_plain(payload),
+            json_body=payload,
             idempotency_key=idempotency_key,
         )
 
@@ -22,7 +22,7 @@ class YoungLionForgeClient(DDMForgeClient):
         return self.request(
             "PATCH",
             f"api/{_segment(project)}/v1/{_route(resource)}/{_segment(item_id)}",
-            json_body=_plain(payload),
+            json_body=payload,
         )
 
     def list_items(self, project: str, resource: str, *, params: Mapping[str, Any] | None = None):
