@@ -31,7 +31,7 @@ The navigation sidebar animates together with the document area. The application
 
 **Spaces & calls** stays available while the server loads and when access fails. Its banner explains missing collaboration support, server-disabled features and access errors; **Retry** reloads project access and features. With a current server and an authorized account, select a space (or create one with **New area**) to enable messages and calls. The message composer stays pinned, and **Shared files** expands the file list when needed. If the banner reports an older server, update the running server from `main`; upgrading only the Editor cannot add server endpoints.
 
-Choose **File → Open local workspace…** and select a Forge repository root, its `app/` directory or one project directory. Local JSON/graph saves use `QSaveFile` atomic replacement. The Editor performs structural checks; `forge validate` remains the canonical merged-project and semantic validator.
+Choose **File → Open local workspace…** and select a Forge repository root, its `app/` directory or one project directory. When a JSON object contains duplicate names (including equivalent Unicode escapes), the Editor keeps the text in Code and reports the byte offset of the repeated name on conversion or save. Remove the ambiguity before switching modes or saving. Local JSON/graph saves use `QSaveFile` atomic replacement. The Editor performs structural checks; `forge validate` remains the canonical merged-project and semantic validator.
 
 For remote administration, enable the account control plane only on a private endpoint:
 

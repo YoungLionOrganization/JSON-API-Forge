@@ -191,6 +191,20 @@ void EditorCoreTests::jsonObjectsOnly()
     QVERIFY(!DocumentCodec::parseObject(QByteArray(R"([1,2,3])"), &object, &error));
     QVERIFY(error.contains(QStringLiteral("root")));
     QVERIFY(!DocumentCodec::parseObject(QByteArray("{"), &object, &error));
+
+    const QByteArray valid(R"({"items":[{"id":"\":{}"},{"id":2}],"Id":true,"id":false})");
+    QVERIFY(DocumentCodec::parseObject(valid, &object, &error));
+    const auto original = object;
+    for (const auto &input : {QByteArray(R"({"id":1,"id":2})"),
+                              QByteArray(R"({"items":[{"id":1,"\u0069d":2}]})"),
+                              QByteArray(R"({"":1,"" :2})"),
+                              QByteArray(R"({"a\"b":1,"a\u0022b":2})"),
+                              QByteArray(R"({"\u00e9":1,"\u00E9":2})")}) {
+        QVERIFY(!DocumentCodec::parseObject(input, &object, &error));
+        QVERIFY(error.contains(QStringLiteral("Duplicate")));
+        QVERIFY(error.endsWith(QStringLiteral("byte %1").arg(input.indexOf('"', input.indexOf(',')))));
+        QCOMPARE(object, original);
+    }
 }
 
 void EditorCoreTests::documentPathPolicy()

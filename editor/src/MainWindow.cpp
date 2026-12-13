@@ -1297,6 +1297,7 @@ void MainWindow::showVisualMode()
     QJsonObject object;
     QString error;
     if (!DocumentCodec::parseObject(m_codeEditor->toPlainText().toUtf8(), &object, &error)) {
+        m_visualButton->setChecked(false);
         QMessageBox::warning(this, QStringLiteral("Cannot open visual mode"), error);
         return;
     }
@@ -1321,6 +1322,7 @@ void MainWindow::showGraphMode()
     QString error;
     if (!DocumentCodec::parseObject(m_codeEditor->toPlainText().toUtf8(), &object, &error)
         || !m_graphEditor->setDocument(object, &error)) {
+        m_graphButton->setChecked(false);
         QMessageBox::warning(this, QStringLiteral("Cannot open graph mode"), error);
         return;
     }

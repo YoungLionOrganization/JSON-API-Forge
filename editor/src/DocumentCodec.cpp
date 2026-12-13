@@ -2,10 +2,62 @@
 
 #include <QCryptographicHash>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonParseError>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSet>
+
+namespace {
+// Qt has already checked the syntax. Inspect the source before handing its
+// map to an editor, since the map retains only one value per decoded key.
+qsizetype duplicateMemberOffset(const QByteArray &bytes)
+{
+    QList<QSet<QString>> objects;
+    for (qsizetype i = 0; i < bytes.size(); ++i) {
+        if (bytes.at(i) == '{') {
+            objects.emplaceBack();
+        } else if (bytes.at(i) == '}') {
+            objects.removeLast();
+        } else if (bytes.at(i) == '"') {
+            const auto start = i;
+            bool needsDecoding = false;
+            while (++i < bytes.size() && bytes.at(i) != '"') {
+                if (bytes.at(i) == '\\') {
+                    needsDecoding = true;
+                    ++i;
+                } else if (static_cast<unsigned char>(bytes.at(i)) >= 0x80) {
+                    needsDecoding = true;
+                }
+            }
+            auto next = i + 1;
+            while (next < bytes.size() && QByteArrayView(" \t\r\n").contains(bytes.at(next))) {
+                ++next;
+            }
+            if (next >= bytes.size() || bytes.at(next) != ':') {
+                continue;
+            }
+
+            const auto token = QByteArrayView(bytes).sliced(start, i - start + 1);
+            QString name;
+            if (needsDecoding) {
+                // Let Qt interpret escapes and surrogate pairs exactly as in the document.
+                const auto key = QJsonDocument::fromJson(QByteArray("[") + token.toByteArray() + "]");
+                name = key.array().first().toString();
+            } else {
+                name = QString::fromLatin1(token.sliced(1, token.size() - 2));
+            }
+            auto &members = objects.last();
+            if (members.contains(name)) {
+                return start;
+            }
+            members.insert(name);
+        }
+    }
+    return -1;
+}
+} // namespace
 
 bool DocumentCodec::parseObject(const QByteArray &bytes, QJsonObject *object, QString *errorMessage)
 {
@@ -20,6 +72,12 @@ bool DocumentCodec::parseObject(const QByteArray &bytes, QJsonObject *object, QS
     if (!document.isObject()) {
         if (errorMessage != nullptr) {
             *errorMessage = QStringLiteral("The JSON document root must be an object.");
+        }
+        return false;
+    }
+    if (const auto offset = duplicateMemberOffset(bytes); offset >= 0) {
+        if (errorMessage != nullptr) {
+            *errorMessage = QStringLiteral("Duplicate JSON member at byte %1").arg(offset);
         }
         return false;
     }

@@ -164,6 +164,7 @@ private slots:
     void credentialHeaderParsingPreservesTokenCase_data();
     void credentialHeaderParsingPreservesTokenCase();
     void disconnectRevokesSession();
+    void duplicateMembersKeepOriginalCode();
     void repeatedVisualModePreservesEdits();
     void visualUndoHistoryBelongsToDocument();
     void localProjectRefreshPreservesDocumentAndSelection();
@@ -322,6 +323,42 @@ void EditorUiTests::disconnectRevokesSession()
     QCOMPARE(requestHeader(server.requests.first(), QByteArray("Authorization")), QByteArray("Bearer ") + TestSession);
     QVERIFY(!window.m_api->isConfigured());
     QVERIFY(window.m_disconnectButton->isHidden());
+}
+
+void EditorUiTests::duplicateMembersKeepOriginalCode()
+{
+    QTemporaryDir project;
+    QVERIFY(project.isValid());
+    const QString path = QStringLiteral("app.json");
+    const QByteArray original("{}");
+    QVERIFY(DocumentCodec::saveAtomically(project.filePath(path), original, nullptr));
+    MainWindow window(nullptr, false);
+    window.m_currentProjectPath = project.path();
+    window.loadDocument(path, original, DocumentCodec::sha256(original));
+    const QString input = QStringLiteral(R"({"nested":[{"key":1,"key":2}]})");
+    window.m_codeEditor->setPlainText(input);
+    for (const bool switchMode : {true, false}) {
+        QString diagnostic;
+        QTimer timer;
+        connect(&timer, &QTimer::timeout, &window, [&] {
+            if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+                diagnostic = box->text();
+                box->accept();
+            }
+        });
+        timer.start(10);
+        if (switchMode) { window.m_visualButton->click(); }
+        else { window.saveDocument(); }
+        QVERIFY(!window.m_visualButton->isChecked());
+        QVERIFY(diagnostic.contains(QStringLiteral("Duplicate")));
+        QCOMPARE(window.m_workspace->currentWidget(), window.m_codeEditor);
+        QCOMPARE(window.m_codeEditor->toPlainText(), input);
+        QVERIFY(window.m_dirty);
+        QCOMPARE(window.m_currentSha256, DocumentCodec::sha256(original));
+        QFile file(project.filePath(path));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), original);
+    }
 }
 
 void EditorUiTests::repeatedVisualModePreservesEdits()

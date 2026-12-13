@@ -242,6 +242,9 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/Editor/edit
 
 Static-review finding: reproduce and validate before changing behavior. Priority is engineering impact, not CVSS.
 
+
+**Verification evidence:** Linux x86_64, Qt 6.8.3 offscreen, ba3308e7a5d9f68921e9f9b05332c703fee85cb2 plus DocumentCodec.cpp and MainWindow.cpp changes. The new jsonObjectsOnly and duplicateMembersKeepOriginalCode checks failed on baseline. `ctest --test-dir build --output-on-failure` with exampleApps ac62e1d24cae50dc9c1068a5b6a2f79f8e39f653 passed both suites. Duplicate names now report the byte offset of the second occurrence and preserve code, dirty state, revision and stored file. The skipped liveServerContract passed separately via editor/tests/run_server_contract.py against main 9154584f8c562c5ab8326c17b382037a312fdc6b. Windows, macOS and CI still pending.
+
 ### 3.8 Validate UTF-8 before converting local documents to editor text
 
 **Implementation / acceptance:** Detect invalid encoding before conversion; support explicit recovery/encoding selection or refuse editing while preserving source.
