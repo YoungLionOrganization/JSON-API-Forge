@@ -75,6 +75,8 @@ jobs:
           pip-audit --local --skip-editable
       - name: Verify release manifest
         run: python scripts/check_manifest.py
+      - name: Verify numbered architecture and roadmap contracts
+        run: python scripts/sync_roadmap_refs.py --check
       - name: Validate declarative configuration
         run: |
           forge schema
