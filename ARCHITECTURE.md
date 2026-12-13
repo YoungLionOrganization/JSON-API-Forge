@@ -1226,6 +1226,8 @@ Static review; confirm reproduction before changing behavior. Impact is engineer
 
 **Implementation / acceptance:** SHA-256 revision precondition, conflict without overwrite, bounded UTF-8/JSON/schema validation and atomic replacement.
 
+**Verification evidence:** Partial at da381b43481a74f2ad2d676f3039405e71166acc plus framework/editor_api.py. On Linux x86_64 with CPython 3.13.5, `pytest -q tests/test_editor_save_lifecycle.py tests/test_v042_hardening_editor.py` passed 18 tests. Four initial regressions now reject invalid JSON with 422 before staging or graph validation. Temporary file bytes were preserved and parsing ran on the save worker. `pytest -q tests` passed 401, skipped 17. Distributed filesystem and native platform behavior remain unverified.
+
 ### 20.4 Validate graph and hook gates
 
 **Implementation / acceptance:** EDITOR_ALLOW_GRAPHS/HOOKS/CREATE_PROJECTS and scoped role permissions; graph schema authoritative, no execution by merely editing.

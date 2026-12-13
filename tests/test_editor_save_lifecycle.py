@@ -49,6 +49,13 @@ async def test_save_locks_and_files_stay_in_the_same_worker(tmp_path, monkeypatc
 
         return TrackingLock()
 
+    parse = editor._parse_config_json
+
+    def track_parse(*args):
+        activity.append(("parse", threading.get_ident()))
+        return parse(*args)
+
+    monkeypatch.setattr(editor, "_parse_config_json", track_parse)
     stage = control._stage_project
 
     def track_stage(*args):
@@ -60,7 +67,7 @@ async def test_save_locks_and_files_stay_in_the_same_worker(tmp_path, monkeypatc
     main_thread = threading.get_ident()
     digest = await control.write_document("Notes", "config/resources.json", payload)
     assert digest == hashlib.sha256(target.read_bytes()).hexdigest()
-    assert [name for name, _ in activity] == ["acquire", "stage", "release"]
+    assert [name for name, _ in activity] == ["parse", "acquire", "stage", "release"]
     assert len({thread for _, thread in activity}) == 1
     assert activity[0][1] != main_thread
     # A second real save must reacquire rather than inherit a leaked file lock.
@@ -179,7 +186,49 @@ async def test_project_busy_deadline_is_preserved(tmp_path, monkeypatch):
     try:
         # Direct worker invocation avoids altering the async loop's own clock.
         with pytest.raises(HTTPException) as exc:
-            control._write_document_sync(project, target=None, normalized=None, data=None, payload=payload, cancelled=threading.Event())
+            control._write_document_sync(
+                project,
+                target=project / "config/resources.json",
+                normalized="config/resources.json",
+                data=payload.content.encode("utf-8"),
+                payload=payload,
+                cancelled=threading.Event(),
+            )
         assert exc.value.status_code == 503 and exc.value.headers == {"Retry-After": "1"}
     finally:
         held.release()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "content",
+    [
+        '{"resources": [], "resources": []}',
+        '{"private-value":1e999}',
+        '{"private-value":' + "[" * 1100 + "]" * 1100 + "}",
+    ],
+)
+async def test_invalid_json_is_rejected_before_staging(tmp_path, monkeypatch, content):
+    control, _, target, payload = control_for(tmp_path)
+    before = target.read_bytes()
+    monkeypatch.setattr(control, "_stage_project", lambda *_: pytest.fail("invalid JSON reached staging"))
+    with pytest.raises(HTTPException) as error:
+        await control.write_document(
+            "Notes", "config/resources.json", DocumentWrite(content=content, expected_sha256=payload.expected_sha256)
+        )
+    assert error.value.status_code == 422
+    assert "private-value" not in error.value.detail
+    assert target.read_bytes() == before
+
+
+@pytest.mark.asyncio
+async def test_graph_duplicate_is_rejected_before_graph_validation(tmp_path, monkeypatch):
+    control, project, _, _ = control_for(tmp_path)
+    control.settings.editor_allow_graphs = True
+    monkeypatch.setattr(editor, "_validate_graph_document", lambda *_: pytest.fail("ambiguous graph reached validation"))
+    payload = DocumentWrite(content='{"nodes":[],"nodes":[]}', expected_sha256="new")
+    with pytest.raises(HTTPException) as error:
+        await control.write_document("Notes", "graphs/test.forgegraph.json", payload)
+    assert error.value.status_code == 422
+    assert "duplicate" in error.value.detail
+    assert not (project / "graphs/test.forgegraph.json").exists()

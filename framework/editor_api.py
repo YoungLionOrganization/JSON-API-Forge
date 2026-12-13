@@ -22,7 +22,7 @@ from fastapi import APIRouter, FastAPI, HTTPException, Request, Response, Upload
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .config import _load_project_dir
+from .config import _load_project_dir, _parse_config_json
 from .doctor import is_weak_secret
 from .editor_call_client import call_client_page, parse_ice_servers
 from .editor_database import browse_rows, database_catalog
@@ -521,6 +521,15 @@ class EditorControlPlane:
         }
 
     def _write_document_sync(self, project, target, normalized, data, payload, cancelled):
+        if cancelled.is_set():
+            return
+        if normalized.endswith(".json"):
+            try:
+                parsed = _parse_config_json(Path(normalized), data)
+            except RuntimeError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            if normalized.startswith("graphs/"):
+                _validate_graph_document(parsed)
         # Keep lock ownership, staging, publication and release in one IO worker,
         # including validation/atomic-write failures.
         lock = self._acquire_project_lock(project, cancelled)
@@ -593,16 +602,6 @@ class EditorControlPlane:
             allow_hooks=self.settings.editor_allow_hooks,
             allow_graphs=self.settings.editor_allow_graphs,
         )
-        if normalized.endswith(".json"):
-            try:
-                parsed = json.loads(payload.content)
-            except json.JSONDecodeError as exc:
-                raise HTTPException(status_code=422, detail=f"Invalid JSON: {exc.msg} at line {exc.lineno}, column {exc.colno}") from exc
-            if not isinstance(parsed, dict):
-                raise HTTPException(status_code=422, detail="JSON document root must be an object")
-            if normalized.startswith("graphs/"):
-                _validate_graph_document(parsed)
-
         async with self._write_lock:
             cancelled = threading.Event()
             worker = asyncio.create_task(

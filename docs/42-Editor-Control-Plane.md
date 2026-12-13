@@ -83,7 +83,7 @@ Documents are limited to `app.json`, direct `config/*.json`, separately enabled 
 5. writes and `fsync`s a temporary file;
 6. atomically replaces the live document and `fsync`s its directory.
 
-Invalid JSON or project configuration never overwrites the live document. File locks cover workers sharing one filesystem; clustered hosts still need shared configuration storage or a single designated management writer.
+The save worker checks JSON objects before staging, including graph documents. Duplicate decoded member names, nonfinite numbers and more than 64 nested containers return HTTP 422. Invalid JSON or project configuration never overwrites the live document. File locks cover workers sharing one filesystem; clustered hosts still need shared configuration storage or a single designated management writer.
 
 ## Deployment boundary
 
