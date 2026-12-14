@@ -172,8 +172,6 @@ jobs:
     needs: preflight
     runs-on: ${{ matrix.os }}
     timeout-minutes: 55
-    env:
-      QT_IFW_ARCHIVE: https://download.qt.io/archive/qt-installer-framework/4.8.1
     strategy:
       fail-fast: false
       matrix:
@@ -262,10 +260,8 @@ jobs:
         run: |
           set -euo pipefail
           package="${{ matrix.ifw_package }}"
-          url="$QT_IFW_ARCHIVE/$package"
           installer="${{ runner.temp }}/$package"
-          curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --location --retry 3 \
-            --output "$installer" "$url"
+          bash editor/packaging/qtifw/download.sh "$package" "$installer"
           echo "${{ matrix.ifw_sha256 }}  $installer" | sha256sum -c -
           chmod 0755 "$installer"
           ifw_root="${{ runner.temp }}/qt-ifw"
@@ -289,10 +285,8 @@ jobs:
             sudo softwareupdate --install-rosetta --agree-to-license
           fi
           package="${{ matrix.ifw_package }}"
-          url="$QT_IFW_ARCHIVE/$package"
           installer="${{ runner.temp }}/$package"
-          curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --location --retry 3 \
-            --output "$installer" "$url"
+          bash editor/packaging/qtifw/download.sh "$package" "$installer"
           echo "${{ matrix.ifw_sha256 }}  $installer" | shasum -a 256 -c -
           mount_point="${{ runner.temp }}/qt-ifw-dmg"
           mkdir -p "$mount_point"

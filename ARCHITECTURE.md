@@ -2007,6 +2007,8 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Verification evidence:** Partial for 28.2 and 28.4. At 93c1989d21d02a5f79fc0431073601cf8120a9ae the official_releases directory returned HTTP 404 (Editor build 49164520900). On Linux x86_64, for each Linux x64/ARM64 RUN and macOS x64 DMG in .github/workflows/editor-build.yml, `curl -fsSL --proto '=https' --proto-redir '=https' "https://download.qt.io/archive/qt-installer-framework/4.8.1/$package" -o "$package"` followed by `sha256sum "$package"` matched all three original matrix digests. Native installations and upgrades remain unverified.
 
+**Verification evidence:** Partial for 28.2. At 33105bda55e9ffc4455906ed432840b2e8cb71d6, Linux ARM64 job 151254568083 failed during Qt IFW installation with exit 22. The specific HTTP status was unavailable. On Debian x86_64 the FAU mirror listed by Qt delivered the ARM64 RUN with the pinned matrix SHA-256 (curl -fsSL and sha256sum). The download helper tries FAU only on HTTP failure. Both platforms still verify the digest before use. Run `python -m unittest discover -s editor/tests -p test_packaging.py` for simulated primary success, fallback success, repeated HTTP failure and TLS rejection. Native qualification remains pending.
+
 ### 28.3 Qualify Windows installer
 
 **Implementation / acceptance:** Inno/QtIFW configured target, architecture and prerequisites, correct icon/shortcuts/uninstall, no unintended privilege escalation.

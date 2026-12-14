@@ -14,6 +14,34 @@ IFW = ROOT / 'editor/packaging/qtifw'
 
 
 class InstallerPackagingTests(unittest.TestCase):
+    def test_ifw_download_uses_one_https_fallback_for_http_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            curl = folder / 'curl'
+            curl.write_text("""#!/bin/bash
+echo "$*" >> "$TRACE"
+case "$*" in *download.qt.io*) exit "$PRIMARY";; esac
+exit "$SECONDARY"
+""")
+            curl.chmod(0o755)
+            trace = folder / 'trace'
+            for primary, secondary, expected in [(0, 22, 0), (22, 0, 0), (22, 22, 22), (60, 0, 60)]:
+                with self.subTest(primary=primary, secondary=secondary):
+                    trace.write_text('')
+                    env = dict(os.environ, PATH=tmp + os.pathsep + os.environ['PATH'],
+                               TRACE=str(trace), PRIMARY=str(primary), SECONDARY=str(secondary))
+                    run = subprocess.run(['bash', str(IFW / 'download.sh'), 'package.run',
+                                          str(folder / 'out')], env=env)
+                    self.assertEqual(run.returncode, expected)
+                    calls = trace.read_text().splitlines()
+                    self.assertEqual(len(calls), 2 if primary == 22 else 1)
+                    self.assertIn('https://download.qt.io/', calls[0])
+                    if primary == 22:
+                        self.assertIn('https://ftp.fau.de/qtproject/', calls[1])
+                    for call in calls:
+                        self.assertIn('--proto =https --proto-redir =https', call)
+                        self.assertTrue(call.endswith('/archive/qt-installer-framework/4.8.1/package.run'))
+
     def test_wizard_has_no_unbounded_header_pixmap(self):
         for path in sorted((IFW / 'config').glob('config*.xml')):
             with self.subTest(path=path.name):
