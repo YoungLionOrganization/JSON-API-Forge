@@ -60,3 +60,28 @@ async def test_nullable_secondary_cursor_with_unique_identity(tmp_path, key):
         ddl += "CREATE UNIQUE INDEX identity_idx ON items(id);"
     registry = await build_registry(project(tmp_path, ddl, pagination_mode="cursor", cursor_field="position"))
     await registry.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["create", "validate"])
+@pytest.mark.parametrize(
+    ("ddl", "reason"),
+    [
+        ("id INTEGER NOT NULL, title TEXT", "unique"),
+        ("id INTEGER PRIMARY KEY", "title"),
+        ("id TEXT PRIMARY KEY NOT NULL, title TEXT", "id.*type"),
+    ],
+)
+async def test_existing_auto_create_table_cannot_hide_identity_drift(tmp_path, mode, ddl, reason):
+    config = project(
+        tmp_path,
+        f"CREATE TABLE items({ddl});",
+        auto_create=True,
+        columns={"id": {"type": "integer", "primary_key": True, "nullable": False}, "title": {"type": "text"}},
+    )
+    config.databases["primary"].support_schema_mode = mode
+    before = (tmp_path / "identity.db").read_bytes()
+    with pytest.raises(RuntimeError, match=f"items.*{reason}"):
+        registry = await build_registry(config)
+        await registry.dispose()
+    assert (tmp_path / "identity.db").read_bytes() == before

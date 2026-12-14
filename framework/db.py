@@ -23,6 +23,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    inspect,
 )
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
@@ -100,8 +101,31 @@ def build_declared_table(metadata: MetaData, resource: ResourceConfig) -> Table:
     return Table(resource.table, metadata, *cols, extend_existing=True)
 
 
-async def _reflect_table(engine: AsyncEngine, metadata: MetaData, table_name: str) -> Table:
+def _sqlite_identity_snapshot(conn, name: str) -> Table | None:
+    # For a rowid table without indexes the column list alone proves the
+    # identity. Avoid loading the full catalog and foreign key graph.
+    if conn.exec_driver_sql("SELECT 1 FROM pragma_index_list(?) LIMIT 1", (name,)).scalar():
+        return None
+    columns = inspect(conn).get_columns(name)
+    keys = [c for c in columns if c["primary_key"]]
+    if len(keys) != 1 or not isinstance(keys[0]["type"], Integer):
+        return None
+    return Table(
+        name,
+        MetaData(),
+        *(
+            Column(c["name"], c["type"], primary_key=bool(c["primary_key"]), nullable=c["nullable"] and not c["primary_key"])
+            for c in columns
+        ),
+    )
+
+
+async def _reflect_table(engine: AsyncEngine, metadata: MetaData, table_name: str, *, identity_only: bool = False) -> Table:
     def sync_reflect(conn):
+        if conn.dialect.name == "sqlite" and identity_only:
+            snapshot = _sqlite_identity_snapshot(conn, table_name)
+            if snapshot is not None:
+                return snapshot
         metadata.reflect(bind=conn, only=[table_name])
         table = metadata.tables[table_name]
         if conn.dialect.name == "sqlite" and len(table.primary_key) == 1:
@@ -110,19 +134,18 @@ async def _reflect_table(engine: AsyncEngine, metadata: MetaData, table_name: st
             # INTEGER PRIMARY KEY DESC instead have a separate primary index.
             if key.nullable and isinstance(key.type, Integer):
                 rowid_alias = conn.exec_driver_sql(
-                    "SELECT 1 FROM pragma_table_info(?) WHERE pk = 1 AND upper(type) = 'INTEGER' "
-                    "AND NOT EXISTS (SELECT 1 FROM pragma_index_list(?) WHERE origin = 'pk')",
-                    (table_name, table_name),
+                    "SELECT NOT EXISTS (SELECT 1 FROM pragma_index_list(?) WHERE origin = 'pk')",
+                    (table_name,),
                 ).scalar()
                 if rowid_alias:
                     key.nullable = False
+        return table
 
     try:
         async with engine.connect() as conn:
-            await conn.run_sync(sync_reflect)
+            return await conn.run_sync(sync_reflect)
     except Exception as exc:
         raise RuntimeError(f"Could not reflect database table {table_name!r}") from exc
-    return metadata.tables[table_name]
 
 
 def _validate_identity(resource: ResourceConfig, table: Table) -> None:
@@ -144,12 +167,23 @@ def _validate_identity(resource: ResourceConfig, table: Table) -> None:
     if not unique:
         raise RuntimeError(f"{label} requires an unconditional single-column unique key")
 
+    if resource.auto_create:
+        missing = set(resource.columns) - set(table.c.keys())
+        if missing:
+            raise RuntimeError(f"Resource {resource.path!r} missing declared columns: {sorted(missing)}")
+
     fields = {"primary_key": key}
     if resource.pagination_mode == "cursor" and resource.cursor_field:
         fields["cursor_field"] = table.c[resource.cursor_field]
     for role, column in fields.items():
         if not isinstance(column.type, (Integer, String, Date, DateTime, Numeric, Uuid)):
             raise RuntimeError(f"Resource {resource.path!r} {role} {column.name!r} has unsupported type {column.type}")
+
+        if resource.auto_create and column.name in resource.columns:
+            declared = _column_type(resource.columns[column.name])
+            expected = declared() if isinstance(declared, type) else declared
+            if column.type.python_type != expected.python_type:
+                raise RuntimeError(f"Resource {resource.path!r} {role} {column.name!r} type {column.type} differs from declared {expected}")
 
 
 def validate_resource_contract(resource: ResourceConfig, table: Table) -> None:
@@ -208,7 +242,7 @@ async def build_registry(project: ProjectConfig) -> DatabaseRegistry:
     engines = {}
     metadata_map = {}
     tables = {}
-    created = set()
+    reflected = {}
     try:
         for alias, db in project.databases.items():
             _ensure_sqlite_dir(db.url)
@@ -228,22 +262,27 @@ async def build_registry(project: ProjectConfig) -> DatabaseRegistry:
             metadata = metadata_map[resource.database]
             db_cfg = project.databases[resource.database]
             key = (resource.database, resource.table)
-            if resource.auto_create and db_cfg.support_schema_mode == "create" and key not in created:
+            if resource.auto_create and db_cfg.support_schema_mode == "create" and key not in tables:
                 table = build_declared_table(metadata, resource)
                 with measure_stage(project.slug, "sql_schema_setup"):
                     async with engine.begin() as conn:
                         # Checking all accumulated tables for each resource causes
                         # quadratic startup round trips to a remote database.
                         await conn.run_sync(partial(metadata.create_all, tables=[table]))
-                created.add(key)
+                # create_all leaves existing tables untouched. Keep declared
+                # defaults for writes, but check identity against the database.
+                with measure_stage(project.slug, "sql_reflection"):
+                    reflected[key] = await _reflect_table(engine, MetaData(), resource.table, identity_only=True)
             elif key in tables:
                 table = tables[key]
             else:
                 with measure_stage(project.slug, "sql_reflection"):
                     table = await _reflect_table(engine, metadata, resource.table)
             validate_resource_contract(resource, table)
-            if not (resource.auto_create and db_cfg.support_schema_mode == "create"):
-                _validate_identity(resource, table)
+            actual = reflected.get(key, table)
+            if actual is not table:
+                validate_resource_contract(resource, actual)
+            _validate_identity(resource, actual)
             tables[key] = table
         return DatabaseRegistry(engines=engines, metadata=metadata_map, tables=tables)
     except (Exception, asyncio.CancelledError):

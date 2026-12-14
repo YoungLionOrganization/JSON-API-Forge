@@ -442,6 +442,8 @@ Static review; confirm reproduction before changing behavior. Impact is engineer
 
 **Implementation / acceptance:** Validate column types/nullability/PK/index/unique and dialect capabilities versus declared contracts before route activation.
 
+**Verification evidence:** Partial for 5.7, 6.2 and 6.7 on 1a3ee8995fc8099b8e04766f1c53fc7f12e0bfdb plus framework/db.py. Five new cases failed before the fix in tests/test_reflected_identity.py. Existing SQLite tables with nonunique identity, missing columns or incompatible identity types now fail startup without changing file bytes. Linux CPython 3.12.14, pytest --cov=framework -q passed 433 with 17 skips, 82.93% coverage. Twelve local starts over ten existing unindexed INTEGER PRIMARY KEY tables took median 26.34 ms before checks (10 SQL statements), 152.94 ms with full reflection (160) and 55.54 ms with the SQLite snapshot (30), excluding disposal. Other dialects, non-key drift and deployment reporting remain unverified.
+
 ### 6.3 Plan migration before execution
 
 **Implementation / acceptance:** Dry-run human-reviewed migration plan, backup, compatibility and rollback; reject destructive unknown changes rather than improvise.

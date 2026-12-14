@@ -155,7 +155,8 @@ def test_database_registry_paths(monkeypatch, tmp_path):
     async def idem(engine, mode="create"):
         calls["idem"].append(engine.url)
 
-    async def reflect(engine, metadata, table_name):
+    async def reflect(engine, metadata, table_name, *, identity_only=False):
+        assert identity_only == (table_name == "items")
         calls["reflect"].append((engine.url, table_name))
         return Table(table_name, metadata, Column("id", Integer, primary_key=True), extend_existing=True)
 
