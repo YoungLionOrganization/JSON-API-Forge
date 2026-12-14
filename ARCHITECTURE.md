@@ -404,6 +404,8 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framew
 
 This is a static-review finding; reproduce and confirm scope before changing behavior. Do not treat the priority as a verified CVSS rating.
 
+**Verification evidence:** Linux CPython 3.12.14 at 2b9b27e3228db66d0296f68f176261ff78b85020 plus framework/config.py and framework/db.py. In tests/test_shared_tables.py, 11 regressions failed before the change. Both declaration orders now reject type and constraint conflicts and late conflicts leave no SQLite file. Matching policies can differ. Shared table, reflected identity, rollback, config and roadmap suites passed 55 tests. Separate database aliases and live schema drift are outside this check. Hosted CI pending.
+
 ### 5.9 Provide database pool saturation telemetry
 
 **Implementation / acceptance:** Reproduce and implement the linked issue scope.

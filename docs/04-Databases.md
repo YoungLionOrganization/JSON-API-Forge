@@ -21,3 +21,12 @@ and cursor ordering. Cursor pagination permits duplicate and null secondary
 values. It sorts nulls first and breaks ties by ascending identity. Changing
 rows between requests can still change page membership. Migrate incompatible
 tables before enabling reflection. Startup does not rewrite existing data.
+
+## Shared tables
+
+Within a project, enabled `auto_create` resources targeting the same database
+alias and table must declare the same columns, types, defaults and constraints.
+Different paths, permissions and visibility policies are allowed. Compare the
+two resource paths in the configuration error and reconcile their declarations
+before migrating. Validation runs again before registry startup to catch late
+changes. This check cannot detect two different aliases pointing to one database.

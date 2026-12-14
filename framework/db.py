@@ -203,9 +203,12 @@ async def _rollback_registry(engines: dict[str, AsyncEngine]) -> None:
 
 
 async def build_registry(project: ProjectConfig) -> DatabaseRegistry:
+    # Feature packs and programmatic changes can follow initial validation.
+    project.validate_shared_tables()
     engines = {}
     metadata_map = {}
     tables = {}
+    created = set()
     try:
         for alias, db in project.databases.items():
             _ensure_sqlite_dir(db.url)
@@ -224,22 +227,24 @@ async def build_registry(project: ProjectConfig) -> DatabaseRegistry:
             engine = engines[resource.database]
             metadata = metadata_map[resource.database]
             db_cfg = project.databases[resource.database]
-            if resource.auto_create and db_cfg.support_schema_mode == "create":
+            key = (resource.database, resource.table)
+            if resource.auto_create and db_cfg.support_schema_mode == "create" and key not in created:
                 table = build_declared_table(metadata, resource)
                 with measure_stage(project.slug, "sql_schema_setup"):
                     async with engine.begin() as conn:
                         # Checking all accumulated tables for each resource causes
                         # quadratic startup round trips to a remote database.
                         await conn.run_sync(partial(metadata.create_all, tables=[table]))
-            elif (resource.database, resource.table) in tables:
-                table = tables[(resource.database, resource.table)]
+                created.add(key)
+            elif key in tables:
+                table = tables[key]
             else:
                 with measure_stage(project.slug, "sql_reflection"):
                     table = await _reflect_table(engine, metadata, resource.table)
             validate_resource_contract(resource, table)
             if not (resource.auto_create and db_cfg.support_schema_mode == "create"):
                 _validate_identity(resource, table)
-            tables[(resource.database, resource.table)] = table
+            tables[key] = table
         return DatabaseRegistry(engines=engines, metadata=metadata_map, tables=tables)
     except (Exception, asyncio.CancelledError):
         cleanup = asyncio.create_task(_rollback_registry(engines))

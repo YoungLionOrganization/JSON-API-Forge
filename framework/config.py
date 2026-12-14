@@ -722,6 +722,24 @@ class ProjectConfig(ForgeModel):
     project_dir: str = Field(default="", exclude=True)
 
     @model_validator(mode="after")
+    def validate_shared_tables(self):
+        declarations: dict[tuple[str, str], ResourceConfig] = {}
+        for resource in self.resources:
+            if not resource.enabled or not resource.auto_create:
+                continue
+            first = declarations.setdefault((resource.database, resource.table), resource)
+            if first is resource:
+                continue
+            if first.columns.keys() != resource.columns.keys() or any(
+                spec.model_dump_json() != first.columns[name].model_dump_json() for name, spec in resource.columns.items()
+            ):
+                raise ValueError(
+                    f"Conflicting declarations for {resource.database!r}.{resource.table!r} "
+                    f"in resources {first.path!r} and {resource.path!r}"
+                )
+        return self
+
+    @model_validator(mode="after")
     def validate_role_inheritance(self):
         # Iterative depth-first traversal: distinguish an active path from a
         # completed role, so shared parents are valid and deep graphs are safe.
