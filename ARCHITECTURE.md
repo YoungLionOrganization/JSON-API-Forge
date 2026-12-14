@@ -1838,6 +1838,8 @@ Static review; confirm reproduction before changing behavior. Impact is engineer
 
 **Implementation / acceptance:** CI #121 Python 3.13 failed audit step; inspect actual Bandit/pip-audit output before changing pins or code, no suppression to green CI.
 
+**Verification evidence:** Runs 49031687359 and 49166315320 reported PYSEC-2026-4403 through 4406 against orjson 3.13.0 with no listed fix. On 105acee7afe216d2ad118795c91c25fe00519945 plus framework/routers/project.py and dependency changes, Linux CPython 3.12.14 without orjson, pip check, Bandit -ll and pip-audit --local --skip-editable passed without exclusions. The HTTP router and roadmap suites passed 10 tests. The event route previously accepted NaN and now rejects it before publish. Hosted Python 3.13 rerun pending.
+
 ### 29.3 Validate dependency provenance
 
 **Implementation / acceptance:** Immutable Actions SHAs, reviewed dependency ranges, vulnerability review and supported Python compatibility; existing PRs #206/#207/#208/#210 not merged by docs.

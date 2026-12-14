@@ -11,7 +11,7 @@
 | SQL and drivers | [SQLAlchemy](https://github.com/sqlalchemy/sqlalchemy), [asyncpg](https://github.com/MagicStack/asyncpg), [asyncmy](https://github.com/long2ice/asyncmy), [aiosqlite](https://github.com/omnilib/aiosqlite) |
 | MongoDB and Redis clients | [PyMongo](https://github.com/mongodb/mongo-python-driver), [redis-py](https://github.com/redis/redis-py) |
 | HTTP and cryptography | [HTTPX](https://github.com/encode/httpx), [httpcore](https://github.com/encode/httpcore), [PyJWT](https://github.com/jpadilla/pyjwt), [cryptography](https://github.com/pyca/cryptography) |
-| Parsing and schemas | [orjson](https://github.com/ijl/orjson), [PyYAML](https://github.com/yaml/pyyaml), [jsonschema](https://github.com/python-jsonschema/jsonschema) |
+| Parsing and schemas | [PyYAML](https://github.com/yaml/pyyaml), [jsonschema](https://github.com/python-jsonschema/jsonschema) |
 | Reference TypeScript tooling | [TypeScript](https://github.com/microsoft/TypeScript); see `clients/typescript/package.json` |
 | Frozen executable builder | [PyInstaller](https://github.com/pyinstaller/pyinstaller), including its bootloader exception and bundled components |
 

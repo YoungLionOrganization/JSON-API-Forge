@@ -5,6 +5,7 @@ import copy
 import hashlib
 import json
 import logging
+import math
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -35,6 +36,27 @@ from ..security import (
 from ..validation import openapi_parameters, validate_json_schema, validate_request_parameters
 
 log = logging.getLogger("json_api_forge.router")
+
+
+def _finite_number(token: str) -> float:
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError("Non-finite JSON number")
+    return value
+
+
+def _json_integer(token: str) -> int:
+    # Bound conversion even on Python installations without an integer digit limit.
+    if len(token) > 20:
+        raise ValueError("JSON integer out of range")
+    value = int(token)
+    if not -(2**63) <= value < 2**64:
+        raise ValueError("JSON integer out of range")
+    return value
+
+
+def _compact_json(payload: Any) -> bytes:
+    return json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
 
 
 def _resource_namespace(project, resource: ResourceConfig) -> str:
@@ -895,10 +917,13 @@ def register_project_routes(*, app, runtime, principal_for, require, hide_intern
                     payload = None
                 else:
                     try:
-                        import orjson
-
-                        payload = orjson.loads(raw)
-                    except Exception as exc:
+                        payload = json.loads(
+                            raw.decode("utf-8"), parse_float=_finite_number, parse_constant=_finite_number, parse_int=_json_integer
+                        )
+                        # The standard decoder accepts unpaired escaped surrogates.
+                        if b"\\u" in raw:
+                            _compact_json(payload)
+                    except (ValueError, RecursionError) as exc:
                         raise HTTPException(status_code=400, detail="Invalid JSON request body") from exc
             elif _e.input_mode == "form":
                 form = await request.form()
@@ -935,9 +960,11 @@ def register_project_routes(*, app, runtime, principal_for, require, hide_intern
         async def publish_event(request: Request, payload: Any = Body(...), _c=channel, _rt=runtime):
             p = await principal_for(request, _rt)
             require(p, _c.publish_permission)
-            import orjson
-
-            if len(orjson.dumps(payload)) > _c.max_message_bytes:
+            try:
+                size = len(_compact_json(payload))
+            except (ValueError, RecursionError) as exc:
+                raise HTTPException(status_code=400, detail="Invalid JSON event") from exc
+            if size > _c.max_message_bytes:
                 raise HTTPException(status_code=413, detail=f"Event exceeds max_message_bytes={_c.max_message_bytes}")
             fanout_hint = await _rt.event_hub.publish(
                 _c.name, {"channel": _c.name, "event": payload, "publisher": p.subject, "request_id": request.state.request_id}

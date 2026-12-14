@@ -452,3 +452,24 @@ def test_router_media_safe_metadata_batch_signed_download_and_delete(monkeypatch
     download = client.get(f"/api/p/v1/media/media1?token={token}")
     assert download.status_code == 200 and download.content == b"hello"
     assert client.delete("/api/p/v1/media/media1").json() == {"deleted": True}
+
+
+def test_strict_json_and_utf8_event_budget(monkeypatch, tmp_path):
+    app, runtime = _build_app(monkeypatch, tmp_path)
+    headers = {"Content-Type": "application/json"}
+    with TestClient(app) as client:
+        echo = "/api/p/v1/custom/echo"
+        events = "/api/p/v1/events/updates"
+        for value in (-(2**63), 2**64 - 1):
+            assert client.post(echo, json={"n": value}).json()["echo"] == {"n": value}
+        for value in (-(2**63) - 1, 2**64):
+            assert client.post(echo, json={"n": value}).status_code == 400
+        for raw in (b'{"n":NaN}', b'{"n":1e500}', rb'{"s":"\ud800"}', b'{"s":"\xff"}', b"{} trailing"):
+            assert client.post(echo, content=raw, headers=headers).status_code == 400
+        assert client.post(echo, content=rb'{"s":"\ud83d\ude03"}', headers=headers).json()["echo"] == {"s": "😃"}
+        for raw in (b'{"n":NaN}', b'{"n":1e500}', rb'{"s":"\ud800"}'):
+            assert client.post(events, content=raw, headers=headers).status_code == 400
+        # Eight bytes for the compact object syntax, plus 508 two-byte characters.
+        assert client.post(events, json={"x": "ç" * 508}).status_code == 200
+        assert client.post(events, json={"x": "ç" * 508 + "!"}).status_code == 413
+        assert len(runtime.event_hub.events) == 1
