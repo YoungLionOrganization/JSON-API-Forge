@@ -382,6 +382,8 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framew
 
 This is a static-review finding; reproduce and confirm scope before changing behavior. Do not treat the priority as a verified CVSS rating.
 
+**Verification evidence:** Partial on 9154584f8c562c5ab8326c17b382037a312fdc6b plus framework/db.py. Linux CPython 3.12.14, temporary SQLite files in tests/test_reflected_identity.py. Ten invalid identity/cursor cases accepted before the fix now fail startup. Three valid identities pass. Targeted registry, v04, v052 and roadmap tests passed (103). PostgreSQL, MySQL and drift under auto_create remain unverified.
+
 ### 5.8 Reject conflicting declarations for shared SQL tables
 
 **Implementation / acceptance:** Compare declarations for shared alias/table before creation; disallow incompatible types and constraints.

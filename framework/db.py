@@ -7,7 +7,23 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import JSON, BigInteger, Boolean, Column, DateTime, Float, Integer, MetaData, String, Table, Text
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    Column,
+    Date,
+    DateTime,
+    Float,
+    Integer,
+    MetaData,
+    Numeric,
+    String,
+    Table,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from .config import ColumnConfig, ProjectConfig, ResourceConfig
@@ -87,6 +103,19 @@ def build_declared_table(metadata: MetaData, resource: ResourceConfig) -> Table:
 async def _reflect_table(engine: AsyncEngine, metadata: MetaData, table_name: str) -> Table:
     def sync_reflect(conn):
         metadata.reflect(bind=conn, only=[table_name])
+        table = metadata.tables[table_name]
+        if conn.dialect.name == "sqlite" and len(table.primary_key) == 1:
+            key = next(iter(table.primary_key))
+            # SQLite reports rowid aliases as nullable. INT, BIGINT and inline
+            # INTEGER PRIMARY KEY DESC instead have a separate primary index.
+            if key.nullable and isinstance(key.type, Integer):
+                rowid_alias = conn.exec_driver_sql(
+                    "SELECT 1 FROM pragma_table_info(?) WHERE pk = 1 AND upper(type) = 'INTEGER' "
+                    "AND NOT EXISTS (SELECT 1 FROM pragma_index_list(?) WHERE origin = 'pk')",
+                    (table_name, table_name),
+                ).scalar()
+                if rowid_alias:
+                    key.nullable = False
 
     try:
         async with engine.connect() as conn:
@@ -94,6 +123,33 @@ async def _reflect_table(engine: AsyncEngine, metadata: MetaData, table_name: st
     except Exception as exc:
         raise RuntimeError(f"Could not reflect database table {table_name!r}") from exc
     return metadata.tables[table_name]
+
+
+def _validate_identity(resource: ResourceConfig, table: Table) -> None:
+    key = table.c[resource.primary_key]
+    label = f"Resource {resource.path!r} primary_key {key.name!r}"
+    if key.nullable:
+        raise RuntimeError(f"{label} is nullable; require NOT NULL")
+    unique = (
+        (key.primary_key and len(table.primary_key) == 1)
+        or any(isinstance(c, UniqueConstraint) and len(c.columns) == 1 and c.columns.contains_column(key) for c in table.constraints)
+        or any(
+            idx.unique
+            and len(idx.expressions) == 1
+            and idx.expressions[0] is key
+            and not any(option.endswith("_where") for option in idx.dialect_kwargs)
+            for idx in table.indexes
+        )
+    )
+    if not unique:
+        raise RuntimeError(f"{label} requires an unconditional single-column unique key")
+
+    fields = {"primary_key": key}
+    if resource.pagination_mode == "cursor" and resource.cursor_field:
+        fields["cursor_field"] = table.c[resource.cursor_field]
+    for role, column in fields.items():
+        if not isinstance(column.type, (Integer, String, Date, DateTime, Numeric, Uuid)):
+            raise RuntimeError(f"Resource {resource.path!r} {role} {column.name!r} has unsupported type {column.type}")
 
 
 def validate_resource_contract(resource: ResourceConfig, table: Table) -> None:
@@ -181,6 +237,8 @@ async def build_registry(project: ProjectConfig) -> DatabaseRegistry:
                 with measure_stage(project.slug, "sql_reflection"):
                     table = await _reflect_table(engine, metadata, resource.table)
             validate_resource_contract(resource, table)
+            if not (resource.auto_create and db_cfg.support_schema_mode == "create"):
+                _validate_identity(resource, table)
             tables[(resource.database, resource.table)] = table
         return DatabaseRegistry(engines=engines, metadata=metadata_map, tables=tables)
     except (Exception, asyncio.CancelledError):
