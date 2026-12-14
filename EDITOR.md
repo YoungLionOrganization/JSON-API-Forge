@@ -86,7 +86,7 @@ Open **Integrations → Python SDK panel** to generate secret-safe snippets for:
 - YoungLion-native payloads;
 - DDM conversion adapters.
 
-The panel reads the API key from a named environment variable, invokes Python with fixed arguments rather than a shell, can verify the installed SDK and can run a bounded health check. Install the SDK from the `python-library` branch (or later from PyPI as `json-api-forge-client`); optional `younglion` and `ddm` extras remain lazy.
+The panel reads the API key from a named environment variable, invokes Python with fixed arguments rather than a shell, can verify the installed SDK and can run a bounded health check. Each check stops after ten seconds or if combined stdout and stderr exceed 4,096 bytes. The result shows the first 4,096 bytes as plain text and identifies timeout or overflow. Install the SDK from the `python-library` branch (or later from PyPI as `json-api-forge-client`); optional `younglion` and `ddm` extras remain lazy.
 
 ## Plugins and Forge catalog
 

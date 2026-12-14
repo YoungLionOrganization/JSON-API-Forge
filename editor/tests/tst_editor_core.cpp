@@ -81,6 +81,9 @@ private slots:
     void graphCycleRollback();
     void graphCompilerRejectsDesignOnlyNodes();
     void pythonSdkSnippetPolicy();
+#ifdef Q_OS_UNIX
+    void pythonSdkCheckLimits();
+#endif
     void pythonSdkFailedStartAllowsRetry();
     void pythonSdkInstallPackageIdentity();
     void forgePluginCatalogPolicy();
@@ -1317,6 +1320,60 @@ void EditorCoreTests::pythonSdkInstallPackageIdentity()
         }
     }
 }
+
+#ifdef Q_OS_UNIX
+void EditorCoreTests::pythonSdkCheckLimits()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QFile interpreter(directory.filePath(QStringLiteral("python3")));
+    const auto previousPath = qgetenv("PATH");
+    const auto restorePath = qScopeGuard([previousPath] { qputenv("PATH", previousPath); });
+    qputenv("PATH", directory.path().toLocal8Bit());
+    PythonSdkPanel panel;
+    QPushButton *check = nullptr;
+    for (auto *button : panel.findChildren<QPushButton *>()) {
+        if (button->text() == QStringLiteral("Check installed SDK")) { check = button; }
+    }
+    QVERIFY(check);
+    auto *result = panel.findChild<QLabel *>(QStringLiteral("policyCard"));
+    QVERIFY(result);
+    QSignalSpy messages(&panel, &PythonSdkPanel::statusMessage);
+    const auto run = [&](const QByteArray &body, int timeout) {
+        if (!interpreter.open(QIODevice::WriteOnly | QIODevice::Truncate)) { return false; }
+        interpreter.write("#!/bin/sh\n" + body + "\n");
+        interpreter.close();
+        if (!interpreter.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner)) { return false; }
+        messages.clear();
+        check->click();
+        return waitUntil([&] { return messages.count() == 1; }, timeout);
+    };
+    QVERIFY(run("printf '%4096s' x", 5000));
+    QVERIFY(result->text().contains(QStringLiteral("passed")));
+    QVERIFY(run("echo diagnostic; printf '%65536s' x >&2; exec /bin/sleep 30", 5000));
+    QVERIFY(result->text().contains(QStringLiteral("diagnostic")));
+    QVERIFY(result->text().contains(QStringLiteral("output limit")));
+    QVERIFY(result->text().size() < 4300);
+    QVERIFY(run("exec /bin/sleep 30", 15000));
+    QVERIFY(result->text().contains(QStringLiteral("timed out")));
+    QVERIFY(run("echo '<b>ready</b>'", 5000));
+    QCOMPARE(result->textFormat(), Qt::PlainText);
+    QVERIFY(result->text().contains(QStringLiteral("passed")));
+    QVERIFY(result->text().endsWith(QStringLiteral("<b>ready</b>")));
+
+    // Destroy the panel while an interpreter is running.
+    QVERIFY(interpreter.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    interpreter.write("#!/bin/sh\nexec /bin/sleep 30\n");
+    interpreter.close();
+    check->click();
+    QVERIFY(waitUntil([&] {
+        for (auto *child : panel.findChildren<QProcess *>()) {
+            if (child->state() == QProcess::Running) { return true; }
+        }
+        return false;
+    }));
+}
+#endif
 
 void EditorCoreTests::pythonSdkFailedStartAllowsRetry()
 {

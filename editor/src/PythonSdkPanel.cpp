@@ -23,6 +23,32 @@
 #include <QVBoxLayout>
 
 namespace {
+class SdkCheck final : public QProcess {
+public:
+    using QProcess::QProcess;
+    ~SdkCheck() override
+    {
+        // QProcess may emit finished while reaping a child after panel widgets are gone.
+        blockSignals(true);
+        if (state() != QProcess::NotRunning) { kill(); }
+    }
+
+    QByteArray output;
+    QString failure;
+
+    void collectOutput()
+    {
+        constexpr qint64 limit = 4096;
+        if (!failure.isEmpty()) { return; }
+        output += read(limit - output.size());
+        if (bytesAvailable() > 0) {
+            failure = tr("output limit exceeded");
+            closeReadChannel(QProcess::StandardOutput);
+            if (state() != QProcess::NotRunning) { kill(); }
+        }
+    }
+};
+
 bool fail(QString *errorMessage, const QString &message)
 {
     if (errorMessage != nullptr) {
@@ -97,6 +123,7 @@ PythonSdkPanel::PythonSdkPanel(QWidget *parent)
     m_install->setTextInteractionFlags(Qt::TextSelectableByMouse);
     layout->addWidget(m_install);
     m_result->setObjectName(QStringLiteral("policyCard"));
+    m_result->setTextFormat(Qt::PlainText);
     m_result->setWordWrap(true);
     layout->addWidget(m_result);
     m_snippet->setObjectName(QStringLiteral("sdkSnippet"));
@@ -305,10 +332,11 @@ bool PythonSdkPanel::startPython(const QString &script, const QString &operation
         m_result->setText(QStringLiteral("No Python interpreter was found on PATH."));
         return false;
     }
-    auto *process = new QProcess(this);
+    auto *process = new SdkCheck(this);
     m_process = process;
     m_processOperation = operation;
     m_process->setProcessChannelMode(QProcess::MergedChannels);
+    connect(process, &QProcess::readyRead, process, &SdkCheck::collectOutput);
     connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
         if (error != QProcess::FailedToStart || m_process != process) { return; }
         const auto message = QStringLiteral("%1 could not start: %2").arg(m_processOperation, process->errorString());
@@ -319,21 +347,24 @@ bool PythonSdkPanel::startPython(const QString &script, const QString &operation
     });
     connect(process, &QProcess::finished, this, [this, process](int exitCode, QProcess::ExitStatus status) {
         if (m_process != process) { return; }
-        const auto output = QString::fromUtf8(process->readAll()).trimmed().left(4096);
+        process->collectOutput();
+        const auto output = QString::fromUtf8(process->output).trimmed();
         const bool success = status == QProcess::NormalExit && exitCode == 0;
-        m_result->setText(QStringLiteral("%1: %2\n%3")
-                              .arg(m_processOperation, success ? QStringLiteral("passed") : QStringLiteral("failed"),
-                                   output.isEmpty() ? QStringLiteral("No output") : output));
-        emit statusMessage(QStringLiteral("%1 %2.").arg(m_processOperation, success ? QStringLiteral("passed") : QStringLiteral("failed")));
-        m_process->deleteLater();
+        const auto outcome = process->failure.isEmpty()
+            ? (success ? tr("passed") : tr("failed")) : process->failure;
+        m_result->setText(QStringLiteral("%1: %2\n%3").arg(
+            m_processOperation, outcome, output.isEmpty() ? tr("No output") : output));
+        process->deleteLater();
         m_process = nullptr;
+        emit statusMessage(QStringLiteral("%1 %2.").arg(m_processOperation, outcome));
     });
     m_result->setText(QStringLiteral("%1 is running…").arg(operation));
-    m_process->start(executable, {QStringLiteral("-I"), QStringLiteral("-c"), script}, QIODevice::ReadOnly);
-    QTimer::singleShot(10'000, m_process, [this] {
-        if (m_process != nullptr && m_process->state() != QProcess::NotRunning) {
-            m_process->kill();
+    QTimer::singleShot(10'000, process, [process] {
+        if (process->state() != QProcess::NotRunning && process->failure.isEmpty()) {
+            process->failure = tr("timed out");
+            process->kill();
         }
     });
+    process->start(executable, {QStringLiteral("-I"), QStringLiteral("-c"), script}, QIODevice::ReadOnly);
     return true;
 }

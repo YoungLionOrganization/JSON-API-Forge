@@ -1853,6 +1853,8 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/Editor/edit
 
 Static-review finding: reproduce and validate before changing behavior. Priority is engineering impact, not CVSS.
 
+**Verification evidence:** Partial for 24.8. On Debian 13 x86_64, Qt 6.8.2 offscreen, the new `forge_editor_tests pythonSdkCheckLimits` failed at eb5c37839fa904b664c40129b07a1768f80846c0. A shell fixture writing a diagnostic plus 65,536 bytes to stderr then sleeping remained active after five seconds. Panel teardown crashed during child cleanup. In `editor/src/PythonSdkPanel.cpp` each check now retains up to 4,096 merged bytes, stops on overflow, renders plain text and associates the timeout with that child. The fixture passed for the exact limit, overflow, a hanging child, reuse and closing during execution. Windows, macOS, peak RSS and installed SDK checks remain pending.
+
 ### 24.9 Align generated Python snippets with endpoint security settings
 
 **Implementation / acceptance:** Use one policy for endpoint validation and generation, require explicit opt-in for insecure HTTP, and test each generated mode against installed SDK.
