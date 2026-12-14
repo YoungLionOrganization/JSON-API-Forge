@@ -1256,7 +1256,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 ### 16.3 Adopt auth response transactionally
 
-**Implementation / acceptance:** Validate response object and access token/session metadata before replacing prior session; remove adopted token from public returned payload.
+**Implementation / acceptance:** Validate response object and access token/session metadata before replacing prior session; remove adopted token from public returned payload. **Verification evidence:** Linux x86_64, Python 3.12.14, HTTPX 0.28.1. Six tests failed at 6ed1c0badbbb987ea3c5978a73cae539e51fcbbd. After json_api_forge/control_plane.py changes, `python -m pytest -q tests/test*session* tests/test_python_control_plane.py` passed 26 tests. Sync and async mocks cover malformed and valid payloads, old bearer retention and new bearer use. `PYTHONPATH=../main python -m pytest -q contract-tests/test_against_main.py` passed founder setup and protected calls against main 9154584f8c562c5ab8326c17b382037a312fdc6b (ASGI, SQLite).
 
 ### 16.4 Guard session generations
 
@@ -1288,7 +1288,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-libr
 - Cover sync/async parity where applicable and document compatibility implications.
 - Add focused regression tests and pass SDK CI; keep the PR independently reviewable.
 
-Static review: confirm behavior before implementation. Priority is an engineering impact estimate, not CVSS.
+**Verification evidence:** Local adoption checks passed as recorded in 16.3. Hosted SDK CI pending.
 
 ### 16.8 Provide explicit expired-session handling
 

@@ -100,8 +100,12 @@ async def test_latest_login_wins_when_responses_arrive_out_of_order() -> None:
         if b'"username":"old"' in request.content:
             started.set()
             await release.wait()
-            return httpx.Response(200, json={"access_token": OLD_SESSION})
-        return httpx.Response(200, json={"access_token": NEW_SESSION})
+            return httpx.Response(
+                200, json={"access_token": OLD_SESSION, "token_type": "Bearer", "expires_in": 900, "profile": {"username": "worker"}}
+            )
+        return httpx.Response(
+            200, json={"access_token": NEW_SESSION, "token_type": "Bearer", "expires_in": 900, "profile": {"username": "worker"}}
+        )
 
     async with AsyncEditorControlPlaneClient("https://forge.test", transport=httpx.MockTransport(handler)) as client:
         old_login = asyncio.create_task(client.login("old", "password"))

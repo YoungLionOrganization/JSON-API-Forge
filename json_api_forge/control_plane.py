@@ -203,6 +203,7 @@ class _ControlPlaneBase:
         self.max_attachment_bytes = int(max_attachment_bytes)
         self._session = bytearray()
         self._session_revision = 0
+        self._authentication_revision = 0
 
     @property
     def has_session(self) -> bool:
@@ -215,6 +216,7 @@ class _ControlPlaneBase:
 
     def clear_session(self) -> None:
         self._session_revision += 1
+        self._authentication_revision += 1
         for index in range(len(self._session)):
             self._session[index] = 0
         self._session.clear()
@@ -235,17 +237,31 @@ class _ControlPlaneBase:
             values[name] = value
         return values
 
-    def _adopt_authentication(self, response: ForgeResponse[Any], *, revision: int | None = None) -> ForgeResponse[JsonObject]:
-        if revision is not None and revision != self._session_revision:
+    def _begin_authentication(self) -> int:
+        # A later attempt supersedes pending logins, but the active bearer still
+        # belongs to its original revision until we commit a replacement.
+        self._authentication_revision += 1
+        return self._authentication_revision
+
+    def _adopt_authentication(self, response: ForgeResponse[Any], *, revision: int) -> ForgeResponse[JsonObject]:
+        if revision != self._authentication_revision:
             raise ForgeSessionError("Session changed while authentication was pending; discard the stale response")
-        verified = _object_response(response)
-        payload = dict(verified.data)
+        payload = dict(response.data) if isinstance(response.data, dict) else {}
         token = payload.pop("access_token", None)
-        if not isinstance(token, str):
-            self.clear_session()
+        ttl = payload.get("expires_in")
+        profile = payload.get("profile")
+        if (
+            not isinstance(token, str)
+            or not _SESSION_TOKEN.fullmatch(token)
+            or payload.get("token_type") != "Bearer"
+            or type(ttl) is not int
+            or ttl <= 0
+            or not isinstance(profile, dict)
+            or not profile
+        ):
             raise ForgeSessionError("Editor authentication response did not contain a valid session")
         self.set_session_token(token)
-        return _copy_response(verified, payload)
+        return _copy_response(response, payload)
 
     def call_client_url(self, call_client_path: str, ticket: str) -> str:
         _credential(ticket, name="call ticket", pattern=_CALL_TICKET)
@@ -328,7 +344,7 @@ class EditorControlPlaneClient(_ControlPlaneBase):
         return _object_response(self._request("GET", _control_path("setup", "status"), authenticated=False))
 
     def setup_founder(self, setup_token: str, username: str, password: str, display_name: str) -> ForgeResponse[JsonObject]:
-        self.clear_session()
+        revision = self._begin_authentication()
         token = _credential(setup_token, name="setup token", minimum=32)
         response = self._request(
             "POST",
@@ -337,24 +353,27 @@ class EditorControlPlaneClient(_ControlPlaneBase):
             authenticated=False,
             extra_headers={"X-Forge-Setup-Token": token},
         )
-        return self._adopt_authentication(response)
+        return self._adopt_authentication(response, revision=revision)
 
     def login(self, username: str, password: str) -> ForgeResponse[JsonObject]:
-        self.clear_session()
+        revision = self._begin_authentication()
         return self._adopt_authentication(
             self._request(
                 "POST",
                 _control_path("auth", "login"),
                 json_body=_profile_payload(username, password),
                 authenticated=False,
-            )
+            ),
+            revision=revision,
         )
 
     def register(self, invitation: str, username: str, password: str, display_name: str) -> ForgeResponse[JsonObject]:
-        self.clear_session()
+        revision = self._begin_authentication()
         payload = _profile_payload(username, password, display_name)
         payload["invitation"] = _credential(invitation, name="invitation", pattern=_INVITATION_TOKEN)
-        return self._adopt_authentication(self._request("POST", _control_path("auth", "register"), json_body=payload, authenticated=False))
+        return self._adopt_authentication(
+            self._request("POST", _control_path("auth", "register"), json_body=payload, authenticated=False), revision=revision
+        )
 
     def logout(self) -> ForgeResponse[Any]:
         try:
@@ -595,8 +614,7 @@ class AsyncEditorControlPlaneClient(_ControlPlaneBase):
         password: str,
         display_name: str,
     ) -> ForgeResponse[JsonObject]:
-        self.clear_session()
-        revision = self._session_revision
+        revision = self._begin_authentication()
         token = _credential(setup_token, name="setup token", minimum=32)
         response = await self._request(
             "POST",
@@ -608,8 +626,7 @@ class AsyncEditorControlPlaneClient(_ControlPlaneBase):
         return self._adopt_authentication(response, revision=revision)
 
     async def login(self, username: str, password: str) -> ForgeResponse[JsonObject]:
-        self.clear_session()
-        revision = self._session_revision
+        revision = self._begin_authentication()
         response = await self._request(
             "POST",
             _control_path("auth", "login"),
@@ -625,8 +642,7 @@ class AsyncEditorControlPlaneClient(_ControlPlaneBase):
         password: str,
         display_name: str,
     ) -> ForgeResponse[JsonObject]:
-        self.clear_session()
-        revision = self._session_revision
+        revision = self._begin_authentication()
         payload = _profile_payload(username, password, display_name)
         payload["invitation"] = _credential(invitation, name="invitation", pattern=_INVITATION_TOKEN)
         response = await self._request("POST", _control_path("auth", "register"), json_body=payload, authenticated=False)

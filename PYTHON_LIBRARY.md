@@ -17,6 +17,12 @@ The SDK and the Forge server are separate distributions. Install the server from
 
 All response objects expose the decoded data, HTTP status, server request ID, idempotent replay marker and cache status. Transport, HTTP, response-size, session and cluster failures use typed exceptions.
 
+## Control-plane authentication
+
+Login, founder setup and invitation registration now keep the active session until a valid response replaces it. Other requests still use the prior account during sign-in and after failure. Call `clear_session()` before switching accounts if this is undesirable. Authentication attempts omit the previous bearer. A later attempt, explicit session replacement or clear invalidates pending authentication.
+
+Both clients require the v1 response fields from main. The exact `jfe_session_` token, `Bearer` token type, positive integer `expires_in` and nonempty profile object must all be present. Update custom servers or test doubles that returned a bare token. Malformed decoded payloads raise `ForgeSessionError`. The returned object omits `access_token`.
+
 ## Cluster ownership
 
 Give each endpoint its own client. The factory owns unfinished allocations until it returns a client, then the cluster owns that client. `ForgeCluster(...)` closes previously returned clients on factory failure. For async construction use `async with await AsyncForgeCluster.create(endpoints, client_factory=factory) as cluster:` to await rollback before an error escapes. The existing synchronous `AsyncForgeCluster(...)` constructor cannot await cleanup if a later client fails. Migrate fallible factories to `create`.

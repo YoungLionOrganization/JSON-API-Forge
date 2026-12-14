@@ -217,7 +217,7 @@ Dependencies: 1–6→7; 7→14/15; 5/6→9–11; 12→13→14→15; 3/4/6/7→1
 - [ ] 16.0 Control plane transport and credentials — [Architecture L1241–L1247](ARCHITECTURE.md#L1241-L1247)
   - [ ] 16.1 Preserve separate management namespace — [Architecture L1249–L1251](ARCHITECTURE.md#L1249-L1251)
   - [ ] 16.2 Validate exact token types — [Architecture L1253–L1255](ARCHITECTURE.md#L1253-L1255)
-  - [ ] 16.3 Adopt auth response transactionally — [Architecture L1257–L1259](ARCHITECTURE.md#L1257-L1259)
+  - [x] 16.3 Adopt auth response transactionally — [Architecture L1257–L1259](ARCHITECTURE.md#L1257-L1259)
   - [ ] 16.4 Guard session generations — [Architecture L1261–L1263](ARCHITECTURE.md#L1261-L1263)
   - [ ] 16.5 Handle expiry and reauthentication — [Architecture L1265–L1267](ARCHITECTURE.md#L1265-L1267)
   - [ ] 16.6 Qualify founder and worker flows — [Architecture L1269–L1271](ARCHITECTURE.md#L1269-L1271)

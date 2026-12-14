@@ -30,7 +30,7 @@ def test_sync_control_plane_session_scopes_files_and_redirect_policy(tmp_path: P
             assert "authorization" not in request.headers
             return httpx.Response(
                 200,
-                json={"access_token": SESSION, "expires_in": 900, "profile": {"username": "worker"}},
+                json={"access_token": SESSION, "token_type": "Bearer", "expires_in": 900, "profile": {"username": "worker"}},
                 headers={"Set-Cookie": "ambient=must-not-return; Path=/"},
             )
         if path.endswith("/me"):
@@ -176,7 +176,9 @@ def test_async_control_plane_uses_same_security_contract(tmp_path: Path) -> None
         def handler(request: httpx.Request) -> httpx.Response:
             requests.append(request)
             if request.url.path.endswith("/auth/login"):
-                return httpx.Response(200, json={"access_token": SESSION, "profile": {"username": "async-worker"}})
+                return httpx.Response(
+                    200, json={"access_token": SESSION, "token_type": "Bearer", "expires_in": 900, "profile": {"username": "async-worker"}}
+                )
             if request.url.path.endswith("/areas/area-2/attachments"):
                 assert b"async file" in request.content
                 return httpx.Response(201, json={"id": "async-attachment"})
@@ -210,7 +212,9 @@ def test_sync_control_plane_exposes_complete_v050_surface() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
         if request.url.path.endswith(("/setup/founder", "/auth/register")):
-            return httpx.Response(201, json={"access_token": SESSION, "profile": {"is_founder": True}})
+            return httpx.Response(
+                201, json={"access_token": SESSION, "token_type": "Bearer", "expires_in": 900, "profile": {"is_founder": True}}
+            )
         if request.url.path.endswith("/auth/logout") or (request.method == "PUT" and "/members/" in request.url.path):
             return httpx.Response(204)
         return httpx.Response(200, json={"ok": True})
@@ -257,7 +261,9 @@ def test_async_control_plane_exposes_complete_v050_surface() -> None:
         async def handler(request: httpx.Request) -> httpx.Response:
             requests.append(request)
             if request.url.path.endswith(("/setup/founder", "/auth/register")):
-                return httpx.Response(201, json={"access_token": SESSION, "profile": {"is_founder": True}})
+                return httpx.Response(
+                    201, json={"access_token": SESSION, "token_type": "Bearer", "expires_in": 900, "profile": {"is_founder": True}}
+                )
             if request.url.path.endswith("/auth/logout") or (request.method == "PUT" and "/members/" in request.url.path):
                 return httpx.Response(204)
             return httpx.Response(200, json={"ok": True})
