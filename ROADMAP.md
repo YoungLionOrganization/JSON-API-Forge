@@ -87,8 +87,8 @@ Dependencies: 1→2→4; 5/6/11→7/9; 3 before mutation replay; 10/11/14/15 bef
   - [ ] 5.4 Bound pool and operation lifetime — [Architecture L353–L355](ARCHITECTURE.md#L353-L355)
   - [ ] 5.5 Keep credentials secret — [Architecture L357–L359](ARCHITECTURE.md#L357-L359)
   - [ ] 5.6 Validate identifiers and parameter binding — [Architecture L361–L363](ARCHITECTURE.md#L361-L363)
-  - [ ] 5.7 Validate reflected primary key and cursor semantics — [#44](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/44) — [Architecture L365–L385](ARCHITECTURE.md#L365-L385)
-  - [ ] 5.8 Reject conflicting declarations for shared SQL tables — [#45](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/45) — [Architecture L387–L407](ARCHITECTURE.md#L387-L407)
+  - [x] 5.7 Validate reflected primary key and cursor semantics — [#44](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/44) — [Architecture L365–L385](ARCHITECTURE.md#L365-L385)
+  - [x] 5.8 Reject conflicting declarations for shared SQL tables — [#45](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/45) — [Architecture L387–L407](ARCHITECTURE.md#L387-L407)
   - [ ] 5.9 Provide database pool saturation telemetry — [#85](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/85) — [Architecture L409–L427](ARCHITECTURE.md#L409-L427)
 
 ### 6. Schema lifecycle and migrations (P0)
@@ -365,7 +365,7 @@ Dependencies: 1→2→4; 5/6/11→7/9; 3 before mutation replay; 10/11/14/15 bef
 
 - [ ] 29.0 Security threat model and dependency assurance — [Architecture L1829–L1835](ARCHITECTURE.md#L1829-L1835)
   - [ ] 29.1 Maintain threat boundary inventory — [Architecture L1837–L1839](ARCHITECTURE.md#L1837-L1839)
-  - [ ] 29.2 Resolve current dependency audit failure — [Architecture L1841–L1845](ARCHITECTURE.md#L1841-L1845)
+  - [x] 29.2 Resolve current dependency audit failure — [Architecture L1841–L1845](ARCHITECTURE.md#L1841-L1845)
   - [ ] 29.3 Validate dependency provenance — [Architecture L1847–L1849](ARCHITECTURE.md#L1847-L1849)
   - [ ] 29.4 Qualify parser and filesystem hardening — [Architecture L1851–L1853](ARCHITECTURE.md#L1851-L1853)
   - [ ] 29.5 Protect secret lifecycle — [Architecture L1855–L1857](ARCHITECTURE.md#L1855-L1857)

@@ -382,7 +382,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framew
 
 This is a static-review finding; reproduce and confirm scope before changing behavior. Do not treat the priority as a verified CVSS rating.
 
-**Verification evidence:** Partial on 9154584f8c562c5ab8326c17b382037a312fdc6b plus framework/db.py. Linux CPython 3.12.14, temporary SQLite files in tests/test_reflected_identity.py. Ten invalid identity/cursor cases accepted before the fix now fail startup. Three valid identities pass. Targeted registry, v04, v052 and roadmap tests passed (103). PostgreSQL, MySQL and drift under auto_create remain unverified.
+**Verification evidence:** Initial checks on 9154584f8c562c5ab8326c17b382037a312fdc6b plus framework/db.py. Linux CPython 3.12.14, temporary SQLite files in tests/test_reflected_identity.py. Ten invalid identity/cursor cases accepted before the fix now fail startup. Three valid identities pass. Targeted registry, v04, v052 and roadmap tests passed (103). For auto_create see 6.2. [Main CI 49395739408](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/49395739408) passed at 168f1c03590e4872690b69bb1fbfad449fd0817a with Python 3.10–3.14. The identity-specific fixtures cover SQLite. Other dialects require separate qualification under 5.3.
 
 ### 5.8 Reject conflicting declarations for shared SQL tables
 
@@ -404,7 +404,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framew
 
 This is a static-review finding; reproduce and confirm scope before changing behavior. Do not treat the priority as a verified CVSS rating.
 
-**Verification evidence:** Linux CPython 3.12.14 at 2b9b27e3228db66d0296f68f176261ff78b85020 plus framework/config.py and framework/db.py. In tests/test_shared_tables.py, 11 regressions failed before the change. Both declaration orders now reject type and constraint conflicts and late conflicts leave no SQLite file. Matching policies can differ. Shared table, reflected identity, rollback, config and roadmap suites passed 55 tests. Separate database aliases and live schema drift are outside this check. Hosted CI pending.
+**Verification evidence:** Linux CPython 3.12.14 at 2b9b27e3228db66d0296f68f176261ff78b85020 plus framework/config.py and framework/db.py. In tests/test_shared_tables.py, 11 regressions failed before the change. Both declaration orders now reject type and constraint conflicts and late conflicts leave no SQLite file. Matching declarations permit different visibility policies. Shared table, reflected identity, rollback, config and roadmap suites passed 55 tests. Separate database aliases and live schema drift are outside this check. [Main CI 49395739408](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/49395739408) passed at 168f1c03590e4872690b69bb1fbfad449fd0817a. Overlapping PRs #202 and #204 remain separate.
 
 ### 5.9 Provide database pool saturation telemetry
 
@@ -1842,7 +1842,7 @@ Static review; confirm reproduction before changing behavior. Impact is engineer
 
 **Implementation / acceptance:** CI #121 Python 3.13 failed audit step; inspect actual Bandit/pip-audit output before changing pins or code, no suppression to green CI.
 
-**Verification evidence:** Runs 49031687359 and 49166315320 reported PYSEC-2026-4403 through 4406 against orjson 3.13.0 with no listed fix. On 105acee7afe216d2ad118795c91c25fe00519945 plus framework/routers/project.py and dependency changes, Linux CPython 3.12.14 without orjson, pip check, Bandit -ll and pip-audit --local --skip-editable passed without exclusions. The HTTP router and roadmap suites passed 10 tests. The event route previously accepted NaN and now rejects it before publish. Hosted Python 3.13 rerun pending.
+**Verification evidence:** Runs 49031687359 and 49166315320 reported PYSEC-2026-4403 through 4406 against orjson 3.13.0 with no listed fix. On 105acee7afe216d2ad118795c91c25fe00519945 plus framework/routers/project.py and dependency changes, Linux CPython 3.12.14 without orjson, pip check, Bandit -ll and pip-audit --local --skip-editable passed without exclusions. The HTTP router and roadmap suites passed 10 tests. The event route previously accepted NaN and now rejects it before publish. [Main CI 49395739408](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/49395739408) passed at 168f1c03590e4872690b69bb1fbfad449fd0817a. Python 3.13 job 152031698801 reported no known vulnerabilities and 433 tests passed, 17 skipped. This clears the observed audit failure only.
 
 ### 29.3 Validate dependency provenance
 
