@@ -7,6 +7,7 @@ import tempfile
 from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
+from threading import RLock
 from typing import Any, BinaryIO
 from urllib.parse import unquote, urlencode, urljoin, urlsplit, urlunsplit
 
@@ -201,67 +202,74 @@ class _ControlPlaneBase:
             raise ValueError("max_attachment_bytes must be between 1 KiB and 512 MiB")
         self._base_url = _base_url(base_url, allow_insecure_http=allow_insecure_http)
         self.max_attachment_bytes = int(max_attachment_bytes)
+        self._session_lock = RLock()
         self._session = bytearray()
         self._session_revision = 0
         self._authentication_revision = 0
 
     @property
     def has_session(self) -> bool:
-        return bool(self._session)
+        with self._session_lock:
+            return bool(self._session)
 
     def set_session_token(self, token: str) -> None:
-        encoded = _credential(token, name="session token", pattern=_SESSION_TOKEN).encode("ascii")
-        self.clear_session()
-        self._session.extend(encoded)
+        with self._session_lock:
+            encoded = _credential(token, name="session token", pattern=_SESSION_TOKEN).encode("ascii")
+            self.clear_session()
+            self._session.extend(encoded)
 
     def clear_session(self) -> None:
-        self._session_revision += 1
-        self._authentication_revision += 1
-        for index in range(len(self._session)):
-            self._session[index] = 0
-        self._session.clear()
+        with self._session_lock:
+            self._session_revision += 1
+            self._authentication_revision += 1
+            for index in range(len(self._session)):
+                self._session[index] = 0
+            self._session.clear()
 
     def _headers(self, *, authenticated: bool, extra: Mapping[str, str] | None = None) -> dict[str, str]:
-        values = {
-            "Cache-Control": "no-store",
-            "Pragma": "no-cache",
-            "User-Agent": _USER_AGENT,
-        }
-        if authenticated:
-            if not self.has_session:
-                raise ForgeSessionError("Sign in to the Editor control plane first")
-            values["Authorization"] = f"Bearer {self._session.decode('ascii')}"
-        for name, value in (extra or {}).items():
-            if any(character in name or character in value for character in "\r\n\0"):
-                raise ValueError("control-plane headers cannot contain control characters")
-            values[name] = value
-        return values
+        with self._session_lock:
+            values = {
+                "Cache-Control": "no-store",
+                "Pragma": "no-cache",
+                "User-Agent": _USER_AGENT,
+            }
+            if authenticated:
+                if not self.has_session:
+                    raise ForgeSessionError("Sign in to the Editor control plane first")
+                values["Authorization"] = f"Bearer {self._session.decode('ascii')}"
+            for name, value in (extra or {}).items():
+                if any(character in name or character in value for character in "\r\n\0"):
+                    raise ValueError("control-plane headers cannot contain control characters")
+                values[name] = value
+            return values
 
     def _begin_authentication(self) -> int:
-        # A later attempt supersedes pending logins, but the active bearer still
-        # belongs to its original revision until we commit a replacement.
-        self._authentication_revision += 1
-        return self._authentication_revision
+        with self._session_lock:
+            # A later attempt supersedes pending logins, but the active bearer still
+            # belongs to its original revision until we commit a replacement.
+            self._authentication_revision += 1
+            return self._authentication_revision
 
     def _adopt_authentication(self, response: ForgeResponse[Any], *, revision: int) -> ForgeResponse[JsonObject]:
-        if revision != self._authentication_revision:
-            raise ForgeSessionError("Session changed while authentication was pending; discard the stale response")
-        payload = dict(response.data) if isinstance(response.data, dict) else {}
-        token = payload.pop("access_token", None)
-        ttl = payload.get("expires_in")
-        profile = payload.get("profile")
-        if (
-            not isinstance(token, str)
-            or not _SESSION_TOKEN.fullmatch(token)
-            or payload.get("token_type") != "Bearer"
-            or type(ttl) is not int
-            or ttl <= 0
-            or not isinstance(profile, dict)
-            or not profile
-        ):
-            raise ForgeSessionError("Editor authentication response did not contain a valid session")
-        self.set_session_token(token)
-        return _copy_response(response, payload)
+        with self._session_lock:
+            if revision != self._authentication_revision:
+                raise ForgeSessionError("Session changed while authentication was pending; discard the stale response")
+            payload = dict(response.data) if isinstance(response.data, dict) else {}
+            token = payload.pop("access_token", None)
+            ttl = payload.get("expires_in")
+            profile = payload.get("profile")
+            if (
+                not isinstance(token, str)
+                or not _SESSION_TOKEN.fullmatch(token)
+                or payload.get("token_type") != "Bearer"
+                or type(ttl) is not int
+                or ttl <= 0
+                or not isinstance(profile, dict)
+                or not profile
+            ):
+                raise ForgeSessionError("Editor authentication response did not contain a valid session")
+            self.set_session_token(token)
+            return _copy_response(response, payload)
 
     def call_client_url(self, call_client_path: str, ticket: str) -> str:
         _credential(ticket, name="call ticket", pattern=_CALL_TICKET)
@@ -320,25 +328,35 @@ class EditorControlPlaneClient(_ControlPlaneBase):
         files: Mapping[str, Any] | None = None,
         params: Mapping[str, Any] | None = None,
         authenticated: bool = True,
+        logout: bool = False,
         extra_headers: Mapping[str, str] | None = None,
         expect_json: bool = True,
         max_response_bytes: int | None = None,
     ) -> ForgeResponse[Any]:
+        clear = logout
+        revision = None
         try:
+            with self._session_lock:
+                revision = self._session_revision
+                headers = self._headers(authenticated=authenticated, extra=extra_headers)
             return self._transport.request(
                 method,
                 path,
                 json_body=json_body,
                 files=files,
                 params=params,
-                headers=self._headers(authenticated=authenticated, extra=extra_headers),
+                headers=headers,
                 expect_json=expect_json,
                 max_response_bytes=max_response_bytes,
             )
         except ForgeHTTPError as exc:
-            if authenticated and exc.status_code == 401:
-                self.clear_session()
+            clear = clear or (authenticated and exc.status_code == 401)
             raise
+        finally:
+            if clear:
+                with self._session_lock:
+                    if revision == self._session_revision:
+                        self.clear_session()
 
     def setup_status(self) -> ForgeResponse[JsonObject]:
         return _object_response(self._request("GET", _control_path("setup", "status"), authenticated=False))
@@ -376,10 +394,7 @@ class EditorControlPlaneClient(_ControlPlaneBase):
         )
 
     def logout(self) -> ForgeResponse[Any]:
-        try:
-            return self._request("POST", _control_path("auth", "logout"), expect_json=False)
-        finally:
-            self.clear_session()
+        return self._request("POST", _control_path("auth", "logout"), expect_json=False, logout=True)
 
     def capabilities(self) -> ForgeResponse[JsonObject]:
         return _object_response(self._request("GET", _control_path("capabilities")))

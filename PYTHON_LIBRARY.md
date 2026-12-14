@@ -23,6 +23,8 @@ Login, founder setup and invitation registration now keep the active session unt
 
 Both clients require the v1 response fields from main. The exact `jfe_session_` token, `Bearer` token type, positive integer `expires_in` and nonempty profile object must all be present. Update custom servers or test doubles that returned a bare token. Malformed decoded payloads raise `ForgeSessionError`. The returned object omits `access_token`.
 
+The synchronous client snapshots credentials and their revision together under a lock. No session lock is held during HTTP I/O. A late logout or authenticated 401 can clear only the session it used. Sharing a client still means sharing one active account. Use separate clients for independent users, require a thread-safe transport and finish all requests before closing. Keep async clients on one event loop.
+
 ## Cluster ownership
 
 Give each endpoint its own client. The factory owns unfinished allocations until it returns a client, then the cluster owns that client. `ForgeCluster(...)` closes previously returned clients on factory failure. For async construction use `async with await AsyncForgeCluster.create(endpoints, client_factory=factory) as cluster:` to await rollback before an error escapes. The existing synchronous `AsyncForgeCluster(...)` constructor cannot await cleanup if a later client fails. Migrate fallible factories to `create`.

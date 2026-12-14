@@ -1260,7 +1260,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 ### 16.4 Guard session generations
 
-**Implementation / acceptance:** Login/logout/401/close and concurrent response revision, old response cannot resurrect cleared session; preserve documented sync thread safety.
+**Implementation / acceptance:** Login/logout/401/close and concurrent response revision, old response cannot resurrect cleared session; preserve documented sync thread safety. **Verification evidence:** On 5b05a35b6ebcb74c3946e534e0ce96b1625eacb5, tests/test_sync_session_races.py reproduced two failures (late 401 and logout). With json_api_forge/control_plane.py locking snapshots and transitions, `python -m pytest -q tests/test*session* tests/test_python_control_plane.py` passed 29 tests including concurrent login, logout and bearer replacement. Linux x86_64, Python 3.12.14, HTTPX 0.28.1, MockTransport. Callers own shutdown coordination.
 
 ### 16.5 Handle expiry and reauthentication
 
@@ -1328,7 +1328,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-libr
 - Cover sync/async parity where applicable and document compatibility implications.
 - Add focused regression tests and pass SDK CI; keep the PR independently reviewable.
 
-Static review: confirm behavior before implementation. Priority is an engineering impact estimate, not CVSS.
+**Verification evidence:** Local thread and task races passed as recorded in 16.4. Hosted SDK CI pending.
 
 ### 16.10 Record control-plane token formats
 
