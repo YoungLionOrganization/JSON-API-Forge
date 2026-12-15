@@ -738,7 +738,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 ### 10.7 Add configurable page-request ceiling and elapsed-time budget
 
-**Implementation / acceptance:** Introduce independent max_pages and traversal deadline with resumable cursor/offset information.
+**Implementation / acceptance:** Introduce independent max_pages and traversal deadline with resumable cursor/offset information. **Verification evidence:** Partial at 924b65f plus json_api_forge/pagination.py and client.py. Linux Python 3.12, tests/test_v052_pagination.py. Thirteen regressions failed before implementation and passed after for sync and async page limits, continuation and late responses. The deadline applies at page boundaries. Hosted CI pending.
 
 **Reported issue:** [#120](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/120) — [Python SDK][P2] Add configurable page-request ceiling and elapsed-time budget. Issue priority [P2]; reproduce against current revision before implementation.
 

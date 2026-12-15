@@ -562,10 +562,12 @@ class ForgeClient:
         page_size: int = 100,
         max_items: int = 10_000,
         pagination: Literal["offset", "cursor"] = "offset",
+        max_pages: int | None = None,
+        traversal_timeout: float | None = None,
     ) -> Iterator[JsonObject]:
-        pages = Pagination(params, page_size, max_items, pagination)
+        pages = Pagination(params, page_size, max_items, pagination, max_pages=max_pages, traversal_timeout=traversal_timeout)
         while True:
-            items, done = pages.consume(self.list_items(project, resource, params=pages.query()))
+            items, done = pages.consume(self.list_items(project, resource, params=pages.next_query()))
             yield from items
             if done:
                 return
@@ -790,10 +792,12 @@ class AsyncForgeClient:
         page_size: int = 100,
         max_items: int = 10_000,
         pagination: Literal["offset", "cursor"] = "offset",
+        max_pages: int | None = None,
+        traversal_timeout: float | None = None,
     ) -> AsyncIterator[JsonObject]:
-        pages = Pagination(params, page_size, max_items, pagination)
+        pages = Pagination(params, page_size, max_items, pagination, max_pages=max_pages, traversal_timeout=traversal_timeout)
         while True:
-            items, done = pages.consume(await self.list_items(project, resource, params=pages.query()))
+            items, done = pages.consume(await self.list_items(project, resource, params=pages.next_query()))
             for item in items:
                 yield item
             if done:

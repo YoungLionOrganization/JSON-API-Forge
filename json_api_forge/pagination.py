@@ -1,18 +1,35 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from sys import float_info
+from time import monotonic
 from typing import Any, Literal
 
 import httpx
 
-from .errors import ForgeHTTPError
+from .errors import ForgeHTTPError, ForgePaginationLimit
 from .models import ForgeResponse, JsonObject
 
 
 class Pagination:
     """Shared bounded traversal state for sync and async clients."""
 
-    def __init__(self, params: Mapping[str, Any] | None, page_size: int, max_items: int, mode: Literal["offset", "cursor"]):
+    def __init__(
+        self,
+        params: Mapping[str, Any] | None,
+        page_size: int,
+        max_items: int,
+        mode: Literal["offset", "cursor"],
+        *,
+        max_pages: int | None = None,
+        traversal_timeout: float | None = None,
+    ):
+        if max_pages is not None and (type(max_pages) is not int or not 1 <= max_pages <= 1_000_000):
+            raise ValueError("max_pages must be between 1 and 1000000")
+        if traversal_timeout is not None and (type(traversal_timeout) not in (float, int) or not 0 < traversal_timeout <= float_info.max):
+            raise ValueError("traversal_timeout must be finite and positive")
+        self.deadline = None if traversal_timeout is None else monotonic() + traversal_timeout
+        self.remaining_pages = max_pages
         if type(page_size) is not int or not 1 <= page_size <= 1000:
             raise ValueError("page_size must be between 1 and 1000")
         if type(max_items) is not int or not 1 <= max_items <= 1_000_000:
@@ -49,6 +66,23 @@ class Pagination:
     def valid_cursor(value: Any) -> bool:
         return isinstance(value, str) and 0 < len(value) <= 8192 and all(ord(char) >= 32 and ord(char) != 127 for char in value)
 
+    def _limit(self, reason: str) -> ForgePaginationLimit:
+        if self.mode == "offset":
+            return ForgePaginationLimit(reason, {"offset": self.offset})
+        return ForgePaginationLimit(reason, {"cursor": self.cursor} if self.cursor is not None else {})
+
+    def _check_deadline(self) -> None:
+        if self.deadline is not None and monotonic() >= self.deadline:
+            raise self._limit("traversal_timeout")
+
+    def next_query(self) -> dict[str, Any]:
+        self._check_deadline()
+        if self.remaining_pages is not None:
+            if self.remaining_pages == 0:
+                raise self._limit("max_pages")
+            self.remaining_pages -= 1
+        return self.query()
+
     def query(self) -> dict[str, Any]:
         query = {**self.params, "limit": min(self.page_size, self.max_items - self.yielded)}
         if self.mode == "offset":
@@ -61,6 +95,7 @@ class Pagination:
         def invalid(detail: str) -> None:
             raise ForgeHTTPError(response.status_code, detail, response.request_id)
 
+        self._check_deadline()
         data = response.data
         if not isinstance(data, dict) or not isinstance(data.get("items"), list):
             invalid("List response does not contain an items array")

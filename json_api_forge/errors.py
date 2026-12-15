@@ -25,6 +25,15 @@ class ForgeError(RuntimeError):
     """Base exception raised by the JSON API Forge client."""
 
 
+class ForgePaginationLimit(ForgeError):
+    """Traversal stopped at a page boundary. Keep resume parameters private."""
+
+    def __init__(self, reason: str, resume_params: dict[str, int | str]):
+        super().__init__(f"Pagination budget exhausted: {reason}")
+        self.reason = reason
+        self.resume_params = resume_params
+
+
 class ForgeTransportError(ForgeError):
     """The server could not be reached or timed out."""
 

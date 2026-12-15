@@ -292,3 +292,81 @@ def test_httpx_query_params_keep_repeated_filters(asynchronous):
         return httpx.Response(200, json={"items": []})
 
     assert traverse(handler, asynchronous=asynchronous, params=params) == []
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("mode", ["offset", "cursor"])
+def test_page_budget_stops_before_fetch_and_exposes_resume_position(asynchronous, mode):
+    import json_api_forge as sdk
+
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.params)
+        n = len(calls)
+        return httpx.Response(200, json={"items": [{"id": n}], "has_more": n < 3, "next_cursor": f"opaque-{n}" if n < 3 else None})
+
+    with pytest.raises(sdk.ForgePaginationLimit) as error:
+        traverse(handler, asynchronous=asynchronous, pagination=mode, max_pages=2)
+    assert len(calls) == 2
+    assert error.value.reason == "max_pages"
+    assert "opaque" not in str(error.value)
+    resume = {"cursor": "opaque-2"} if mode == "cursor" else {"offset": 2}
+    assert error.value.resume_params == resume
+    assert traverse(handler, asynchronous=asynchronous, params=resume, pagination=mode, max_pages=1) == [{"id": 3}]
+    assert calls[-1][mode] == str(resume[mode])
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_late_page_is_not_consumed(monkeypatch, asynchronous):
+    import json_api_forge as sdk
+
+    clock = [10.0]
+    monkeypatch.setattr(sdk.pagination, "monotonic", lambda: clock[0])
+
+    def handler(request):
+        clock[0] += 1
+        return httpx.Response(200, json={"items": [{"id": 1}]})
+
+    with pytest.raises(sdk.ForgePaginationLimit) as error:
+        traverse(handler, asynchronous=asynchronous, traversal_timeout=1, params={"offset": 42})
+    assert error.value.reason == "traversal_timeout"
+    assert error.value.resume_params == {"offset": 42}
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"max_pages": True},
+        {"max_pages": 0},
+        {"max_pages": 1.5},
+        {"traversal_timeout": False},
+        {"traversal_timeout": float("nan")},
+        {"traversal_timeout": float("inf")},
+        {"traversal_timeout": -1},
+    ],
+)
+def test_invalid_traversal_budget_never_sends(kwargs):
+    with pytest.raises(ValueError):
+        traverse(lambda request: pytest.fail("unexpected request"), **kwargs)
+
+
+def test_paused_consumer_reaches_deadline_before_next_page(monkeypatch):
+    import json_api_forge as sdk
+
+    clock = [0.0]
+    monkeypatch.setattr(sdk.pagination, "monotonic", lambda: clock[0])
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json={"items": [{"id": 1}], "has_more": True, "next_cursor": "opaque"})
+
+    with ForgeClient("https://forge.test", transport=httpx.MockTransport(handler)) as client:
+        items = client.iter_items("p", "tasks", pagination="cursor", traversal_timeout=2)
+        assert next(items) == {"id": 1}
+        clock[0] = 2
+        with pytest.raises(sdk.ForgePaginationLimit) as error:
+            next(items)
+        assert error.value.resume_params == {"cursor": "opaque"}
+        assert len(calls) == 1
