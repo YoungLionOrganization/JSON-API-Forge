@@ -10,6 +10,7 @@
 #include "TemplateManager.hpp"
 
 #include <QCoreApplication>
+#include <QTranslator>
 #include <QComboBox>
 #include <QCryptographicHash>
 #include <QDir>
@@ -301,7 +302,18 @@ void EditorCoreTests::projectPublication()
     QVERIFY(target.exists(QStringLiteral("config/10-databases.json")));
     QVERIFY(target.exists(QStringLiteral("hooks")));
     wroteManifest = false;
+    class ProjectTranslator final : public QTranslator {
+    public:
+        bool isEmpty() const override { return false; }
+        QString translate(const char *context, const char *, const char *, int) const override
+        {
+            return qstrcmp(context, "DocumentCodec") == 0 ? QStringLiteral("translated") : QString();
+        }
+    } translator;
+    QVERIFY(QCoreApplication::installTranslator(&translator));
+    const auto uninstall = qScopeGuard([&] { QCoreApplication::removeTranslator(&translator); });
     QVERIFY(!DocumentCodec::createLocalProject(workspace.path(), name, write, error));
+    QCOMPARE(error, QStringLiteral("translated"));
     QVERIFY(!DocumentCodec::createLocalProject(workspace.path(), QStringLiteral("../other"), write, error));
     QVERIFY(!wroteManifest);
 }

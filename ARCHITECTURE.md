@@ -1897,7 +1897,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 ### 25.4 Plan localization pipeline
 
-**Implementation / acceptance:** Stable tr() keys, catalogs and runtime selection/fallback, dynamic text and accessibility; do not translate machine identifiers.
+**Implementation / acceptance:** Stable tr() keys, catalogs and runtime selection/fallback, dynamic text and accessibility; do not translate machine identifiers. **Verification evidence:** Partial at 587a900 plus editor/src/DocumentCodec.cpp and MainWindow.cpp. On Linux Qt 6.8.2, projectPublication in tst_editor_core.cpp failed before and passed after routing project creation errors through Qt translation. Catalogs and runtime language selection remain open.
 
 ### 25.5 Qualify bounded settings
 

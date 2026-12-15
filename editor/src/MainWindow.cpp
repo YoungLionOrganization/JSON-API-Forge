@@ -1124,7 +1124,7 @@ void MainWindow::createProject()
     };
     QString error;
     if (!DocumentCodec::createLocalProject(m_workspaceRoot, name, writeFiles, error)) {
-        QMessageBox::critical(this, QStringLiteral("Create failed"), error);
+        QMessageBox::critical(this, tr("Create failed"), error);
         return;
     }
     populateLocalProjects(m_workspaceRoot);

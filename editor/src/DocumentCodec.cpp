@@ -1,5 +1,6 @@
 #include "DocumentCodec.hpp"
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QFile>
 #include <QFileInfo>
@@ -249,18 +250,18 @@ bool DocumentCodec::createLocalProject(const QString &workspace, const QString &
 {
     if (!isLocalDirectory(workspace) || name.isEmpty() || name.contains(u'/') || name.contains(u'\\')
         || name.contains(u':') || name.contains(QChar::Null) || name == QStringLiteral(".") || name == QStringLiteral("..")) {
-        error = QStringLiteral("Choose a local workspace and a safe directory name.");
+        error = QCoreApplication::translate("DocumentCodec", "Choose a local workspace and a safe directory name.");
         return false;
     }
     const auto canonical = QFileInfo(workspace).canonicalFilePath();
     if (canonical.isEmpty()) {
-        error = QStringLiteral("Could not resolve the workspace directory.");
+        error = QCoreApplication::translate("DocumentCodec", "Could not resolve the workspace directory.");
         return false;
     }
     const QDir root(canonical);
     const QFileInfo target(root.filePath(name));
     if (target.exists() || target.isSymLink()) {
-        error = QStringLiteral("The project target already exists or is unavailable.");
+        error = QCoreApplication::translate("DocumentCodec", "The project target already exists or is unavailable.");
         return false;
     }
     QTemporaryDir staging(root.filePath(QStringLiteral(".forge-project-XXXXXX")));
@@ -270,14 +271,14 @@ bool DocumentCodec::createLocalProject(const QString &workspace, const QString &
     }
     const QDir stage(staging.path());
     if (!stage.mkdir(QStringLiteral("config")) || !stage.mkdir(QStringLiteral("hooks"))) {
-        error = QStringLiteral("Could not create the project directory structure.");
+        error = QCoreApplication::translate("DocumentCodec", "Could not create the project directory structure.");
         return false;
     }
     if (!writeFiles(stage, error)) {
         return false;
     }
     if (!QDir().rename(staging.path(), target.filePath())) {
-        error = QStringLiteral("Could not publish the project. Check permissions and the target name.");
+        error = QCoreApplication::translate("DocumentCodec", "Could not publish the project. Check permissions and the target name.");
         return false;
     }
     staging.setAutoRemove(false);
