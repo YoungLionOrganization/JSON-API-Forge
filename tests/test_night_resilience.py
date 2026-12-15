@@ -138,3 +138,75 @@ async def test_cancelling_subscription_establishment_closes_resources():
         if not task.done():
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_redis_listener_survives_shared_socket_then_retires():
+    class Socket:
+        async def accept(self):
+            pass
+
+    socket = Socket()
+    pubsub = PubSub()
+    hub = hub_for(pubsub)
+    stream = hub.subscribe("updates", 2)
+    read = asyncio.create_task(anext(stream))
+    try:
+        await asyncio.wait_for(pubsub.subscribed.wait(), 1)
+        await hub.connect_ws("updates", socket)
+        read.cancel()
+        await asyncio.gather(read, return_exceptions=True)
+        assert not pubsub.closed
+        await hub.disconnect_ws("updates", socket)
+        assert pubsub.closed and pubsub.unsubscribed
+        assert not hub._listeners and not hub._listener_ready
+    finally:
+        read.cancel()
+        await asyncio.gather(read, return_exceptions=True)
+        await hub.close()
+
+
+@pytest.mark.asyncio
+async def test_redis_last_failed_socket_releases_listener():
+    class Socket:
+        async def accept(self):
+            pass
+
+        async def send_json(self, event):
+            raise ConnectionError("disconnected")
+
+    pubsub = PubSub()
+    hub = hub_for(pubsub)
+    try:
+        await hub.connect_ws("updates", Socket())
+        sender = next(iter(hub._websockets["updates"])).sender
+        await next(iter(hub._websockets["updates"])).queue.put({"test": True})
+        await asyncio.wait_for(sender, 1)
+        assert pubsub.closed and pubsub.unsubscribed
+        assert not hub._websockets and not hub._listeners and not hub._users
+    finally:
+        await hub.close()
+
+
+@pytest.mark.asyncio
+async def test_publisher_does_not_accumulate_background_cleanup():
+    first, second = PubSub(), PubSub()
+    release = asyncio.Event()
+
+    async def hold_close():
+        await release.wait()
+        first.closed = True
+
+    first.aclose = hold_close
+    hub = hub_for(first)
+    try:
+        await hub.publish("first", {})
+        hub.redis.subscription = second
+        await hub.publish("second", {})
+        assert second.closed
+        assert len(hub._retiring) == 1
+        assert not hub._listeners
+    finally:
+        release.set()
+        await hub.close()
+    assert first.closed and second.closed

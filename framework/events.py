@@ -5,6 +5,7 @@ import json
 import logging
 from collections import defaultdict
 from collections.abc import AsyncIterator
+from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -36,8 +37,8 @@ class EventHub:
 
     async def publish(self, channel: str, event: Any) -> int:
         async with self._lock:
-            queues = list(self._subscribers[channel])
-            sockets = list(self._websockets[channel])
+            queues = list(self._subscribers.get(channel, ()))
+            sockets = list(self._websockets.get(channel, ()))
         fanout = 0
         for queue in queues:
             try:
@@ -94,7 +95,7 @@ class EventHub:
     async def disconnect_ws(self, channel: str, websocket: WebSocket) -> None:
         client = None
         async with self._lock:
-            for candidate in list(self._websockets[channel]):
+            for candidate in list(self._websockets.get(channel, ())):
                 if candidate.websocket is websocket:
                     client = candidate
                     self._websockets[channel].discard(candidate)
@@ -127,6 +128,8 @@ class RedisEventHub(EventHub):
         self._listeners = {}
         self._listener_ready = {}
         self._listener_lock = asyncio.Lock()
+        self._users: dict[str, int] = {}
+        self._retiring: set[asyncio.Task] = set()
 
     def _redis_channel(self, channel: str) -> str:
         return f"{self.prefix}:{channel}"
@@ -179,29 +182,71 @@ class RedisEventHub(EventHub):
             finally:
                 await pubsub.aclose()
 
+    @asynccontextmanager
+    async def _use_listener(self, channel: str, *, publishing: bool = False):
+        self._users[channel] = self._users.get(channel, 0) + 1
+        try:
+            await self._ensure_listener(channel)
+            yield
+        finally:
+            self._users[channel] -= 1
+            if not self._users[channel]:
+                del self._users[channel]
+                await self._retire_idle(channel, publishing=publishing)
+
+    def _retired(self, task):
+        self._retiring.discard(task)
+        if not task.cancelled() and (error := task.exception()) is not None:
+            log.error("Redis listener stopped error_type=%s", type(error).__name__)
+
+    async def _retire_idle(self, channel: str, *, publishing: bool = False):
+        if channel in self._users or self._websockets.get(channel):
+            return
+        self._websockets.pop(channel, None)
+        self._subscribers.pop(channel, None)
+        self._listener_ready.pop(channel, None)
+        task = self._listeners.pop(channel, None)
+        if task is not None:
+            self._retiring.add(task)
+            task.add_done_callback(self._retired)
+            task.cancel()
+            if not publishing or len(self._retiring) > 1:
+                await asyncio.gather(task, return_exceptions=True)
+
     async def publish(self, channel: str, event: Any) -> int:
-        await self._ensure_listener(channel)
-        return int(await self.redis.publish(self._redis_channel(channel), json.dumps(event, separators=(",", ":"), default=str)))
+        async with self._use_listener(channel, publishing=True):
+            return int(await self.redis.publish(self._redis_channel(channel), json.dumps(event, separators=(",", ":"), default=str)))
 
     async def subscribe(self, channel: str, queue_size: int, max_subscribers: int | None = None) -> AsyncIterator[Any]:
-        await self._ensure_listener(channel)
-        async for event in super().subscribe(channel, queue_size, max_subscribers=max_subscribers):
-            yield event
+        async with self._use_listener(channel):
+            async with aclosing(super().subscribe(channel, queue_size, max_subscribers=max_subscribers)) as events:
+                async for event in events:
+                    yield event
 
     async def connect_ws(self, channel: str, websocket: WebSocket, queue_size: int = 256, max_connections: int | None = None) -> None:
-        await self._ensure_listener(channel)
-        await super().connect_ws(channel, websocket, queue_size=queue_size, max_connections=max_connections)
+        async with self._use_listener(channel):
+            await super().connect_ws(channel, websocket, queue_size=queue_size, max_connections=max_connections)
+
+    async def disconnect_ws(self, channel: str, websocket: WebSocket) -> None:
+        await super().disconnect_ws(channel, websocket)
+        await self._retire_idle(channel)
+
+    async def _socket_sender(self, channel: str, client: _SocketClient) -> None:
+        try:
+            await super()._socket_sender(channel, client)
+        finally:
+            await self._retire_idle(channel)
 
     async def ping(self) -> bool:
         return bool(await self.redis.ping())
 
     async def close(self) -> None:
-        for task in self._listeners.values():
-            task.cancel()
-        if self._listeners:
-            await asyncio.gather(*self._listeners.values(), return_exceptions=True)
+        listeners = list(self._listeners.values())
         self._listeners.clear()
         self._listener_ready.clear()
+        for task in listeners:
+            task.cancel()
+        await asyncio.gather(*listeners, *self._retiring, return_exceptions=True)
         await super().close()
         await self.redis.aclose()
 

@@ -8,3 +8,10 @@ Use a durable broker/outbox when losing a notification is unacceptable.
 
 SSE heartbeats leave the current subscription open. Each stream waits for one
 event at a time across idle intervals and cancels that wait on disconnect.
+
+Redis channels share a listener across SSE and WebSocket consumers. Pending
+connections and publishes retain the listener until they finish. The last
+disconnect cancels the listener and waits for Redis cleanup. A publisher can
+leave one asynchronous cleanup in progress per hub. Later publishers wait for
+their own cleanup while that slot is occupied. Hub shutdown drains both active
+and retiring listeners.

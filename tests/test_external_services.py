@@ -275,3 +275,36 @@ async def test_redis_event_hub_cross_instance_delivery():
             await asyncio.gather(task, return_exceptions=True)
         await publisher.close()
         await subscriber.close()
+
+
+@pytest.mark.asyncio
+async def test_redis_releases_idle_channels_after_disconnect():
+    url = os.getenv("TEST_REDIS_URL")
+    if not url:
+        pytest.skip("TEST_REDIS_URL not configured")
+    import asyncio
+    from uuid import uuid4
+
+    from framework.events import RedisEventHub
+
+    hub = RedisEventHub(url, f"forge-ci-events:{uuid4().hex}", "project")
+
+    class Socket:
+        async def accept(self):
+            pass
+
+    try:
+        for i in range(20):
+            socket = Socket()
+            channel = f"ch-{i}"
+            await hub.connect_ws(channel, socket)
+            await hub.disconnect_ws(channel, socket)
+        for _ in range(50):
+            if not await hub.redis.pubsub_channels(f"{hub.prefix}:*"):
+                break
+            await asyncio.sleep(0.01)
+        assert not await hub.redis.pubsub_channels(f"{hub.prefix}:*")
+        assert not hub._listeners and not hub._listener_ready
+        assert not hub._websockets
+    finally:
+        await hub.close()
