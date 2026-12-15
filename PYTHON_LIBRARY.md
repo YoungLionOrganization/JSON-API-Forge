@@ -113,7 +113,9 @@ Both extras install YoungLion 0.1.x. The SDK imports it on demand.
 
 DDM and YoungLion request bodies require unique string keys at every level. Convert non-string keys explicitly and check for collisions before sending. Values may be JSON scalars, mappings, lists, tuples or trusted adapters implementing `to_dict()`. Cycles, nonfinite numbers and unsupported types raise `ForgeIntegrationError` before dispatch. Reusing an acyclic object in different branches is allowed.
 
-Conversion allows 64 nested steps, 100,000 visits including containers and adapter results, and 8 MiB of UTF-8 text across names and string values. These limits cover the SDK traversal. They cannot bound work performed internally by custom adapters or predict the exact encoded HTTP body size. Non-object responses still use the existing `{"value": ...}` wrapper, so the original root type may be ambiguous.
+Conversion allows 64 nested steps, 100,000 visits including containers and adapter results, and 8 MiB of UTF-8 text across names and string values. These limits cover the SDK traversal. They cannot bound work performed internally by custom adapters or predict the exact encoded HTTP body size.
+
+Sync and async adapters return `DDMResponse`, a `ForgeResponse` subclass. Existing `response.data.to_dict()` calls keep the `{"value": ...}` wrapper for non-object responses. Use `response.to_json_value()` to recover the JSON root, including an actual object with a single `value` key. The separate `root_kind` field identifies object, array, string, boolean, number or null. An empty HTTP body follows the base client’s `None` convention. Standalone `as_ddm()` has no response metadata.
 
 Install either extra:
 

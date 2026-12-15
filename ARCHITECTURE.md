@@ -1704,7 +1704,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 ### 22.5 Preserve response root fidelity
 
-**Implementation / acceptance:** Object/array/scalar/null distinguishable; existing wrapper {'value':...} documented migration if changed, preserve metadata and errors.
+**Implementation / acceptance:** Object/array/scalar/null distinguishable; existing wrapper {'value':...} documented migration if changed, preserve metadata and errors. **Verification evidence:** At 63b476668ba67652951cd0d759fbaa8243db7e4d, 16 cases failed before adding DDMResponse in integrations/ddm.py. Linux CPython 3.12.14 with HTTPX 0.28.1 MockTransport passed 28 tests via `python -m pytest -q tests/test_ddm_conversion.py` and 16 separate sync/async JSON round trips with YoungLion 0.1.2. Hosted CI pending for #137.
 
 ### 22.6 Align with DDM core evolution
 

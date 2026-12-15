@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Literal
 
 from ..client import AsyncForgeClient, ForgeClient, _segment
 from ..errors import ForgeIntegrationError
@@ -99,25 +100,58 @@ def as_ddm(value: Any):
     return DDM({"value": value})
 
 
+_RootKind = Literal["object", "array", "string", "boolean", "number", "null"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DDMResponse(ForgeResponse[Any]):
+    """A DDM object with the original JSON root type kept outside its keys."""
+
+    root_kind: _RootKind
+
+    def to_json_value(self) -> Any:
+        obj = self.data.to_dict()
+        return obj if self.root_kind == "object" else obj["value"]
+
+
+def _response(response: ForgeResponse[Any]) -> DDMResponse:
+    kind: _RootKind
+    value = response.data
+    if isinstance(value, Mapping):
+        kind = "object"
+    elif isinstance(value, list):
+        kind = "array"
+    elif isinstance(value, str):
+        kind = "string"
+    elif isinstance(value, bool):
+        kind = "boolean"
+    elif value is None:
+        kind = "null"
+    else:
+        kind = "number"
+    return DDMResponse(
+        data=as_ddm(value),
+        root_kind=kind,
+        status_code=response.status_code,
+        request_id=response.request_id,
+        idempotent_replay=response.idempotent_replay,
+        cache_status=response.cache_status,
+    )
+
+
 class DDMForgeClient:
     """YoungLion DDM conversion facade over a normal sync Forge client."""
 
     def __init__(self, client: ForgeClient):
         self.client = client
 
-    def request(self, method: str, path: str, **kwargs: Any) -> ForgeResponse[Any]:
+    def request(self, method: str, path: str, **kwargs: Any) -> DDMResponse:
         if "json_body" in kwargs:
             kwargs["json_body"] = _plain(kwargs["json_body"])
         response = self.client.request(method, path, **kwargs)
-        return ForgeResponse(
-            data=as_ddm(response.data),
-            status_code=response.status_code,
-            request_id=response.request_id,
-            idempotent_replay=response.idempotent_replay,
-            cache_status=response.cache_status,
-        )
+        return _response(response)
 
-    def call_operation(self, project: str, operation: str, payload: Any, *, idempotency_key: str | None = None):
+    def call_operation(self, project: str, operation: str, payload: Any, *, idempotency_key: str | None = None) -> DDMResponse:
         return self.request(
             "POST",
             f"api/{_segment(project)}/v1/rpc/{_segment(operation)}",
@@ -139,19 +173,13 @@ class AsyncDDMForgeClient:
     def __init__(self, client: AsyncForgeClient):
         self.client = client
 
-    async def request(self, method: str, path: str, **kwargs: Any) -> ForgeResponse[Any]:
+    async def request(self, method: str, path: str, **kwargs: Any) -> DDMResponse:
         if "json_body" in kwargs:
             kwargs["json_body"] = _plain(kwargs["json_body"])
         response = await self.client.request(method, path, **kwargs)
-        return ForgeResponse(
-            data=as_ddm(response.data),
-            status_code=response.status_code,
-            request_id=response.request_id,
-            idempotent_replay=response.idempotent_replay,
-            cache_status=response.cache_status,
-        )
+        return _response(response)
 
-    async def call_operation(self, project: str, operation: str, payload: Any, *, idempotency_key: str | None = None):
+    async def call_operation(self, project: str, operation: str, payload: Any, *, idempotency_key: str | None = None) -> DDMResponse:
         return await self.request(
             "POST",
             f"api/{_segment(project)}/v1/rpc/{_segment(operation)}",

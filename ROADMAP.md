@@ -292,7 +292,7 @@ Dependencies: 1–6→7; 7→14/15; 5/6→9–11; 12→13→14→15; 3/4/6/7→1
   - [ ] 22.2 Define conversion domain — [Architecture L1689–L1691](ARCHITECTURE.md#L1689-L1691)
   - [x] 22.3 Preserve JSON mapping keys — [Architecture L1693–L1697](ARCHITECTURE.md#L1693-L1697)
   - [x] 22.4 Bound recursive conversion — [Architecture L1699–L1703](ARCHITECTURE.md#L1699-L1703)
-  - [ ] 22.5 Preserve response root fidelity — [Architecture L1705–L1707](ARCHITECTURE.md#L1705-L1707)
+  - [x] 22.5 Preserve response root fidelity — [Architecture L1705–L1707](ARCHITECTURE.md#L1705-L1707)
   - [ ] 22.6 Align with DDM core evolution — [Architecture L1709–L1711](ARCHITECTURE.md#L1709-L1711)
   - [ ] 22.7 Qualify sync/async facades — [Architecture L1713–L1715](ARCHITECTURE.md#L1713-L1715)
   - [ ] 22.8 Bound recursive DDM conversion and detect cycles — [#135](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/135) — [Architecture L1717–L1735](ARCHITECTURE.md#L1717-L1735)

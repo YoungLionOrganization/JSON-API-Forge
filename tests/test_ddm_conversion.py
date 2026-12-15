@@ -74,3 +74,41 @@ def test_adapters_that_keep_generating_children_are_bounded():
         ddm._plain(Fresh())
     with pytest.raises(ForgeIntegrationError, match="recursion"):
         ddm._plain(Recursive())
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize(
+    "raw,kind",
+    [
+        ('{"value":null}', "object"),
+        ('{"value":[1]}', "object"),
+        ('[1,{"value":false}]', "array"),
+        ('"hello"', "string"),
+        ("false", "boolean"),
+        ("0", "number"),
+        ("1.5", "number"),
+        ("null", "null"),
+    ],
+)
+async def test_response_root_and_metadata(monkeypatch, asynchronous, raw, kind):
+    import json
+
+    from json_api_forge import ForgeResponse
+
+    monkeypatch.setattr(ddm, "_ddm_type", lambda: Adapter)
+    headers = {"X-Request-ID": "saved", "X-Forge-Cache": "hit", "X-Forge-Idempotent-Replay": "true", "Content-Type": "application/json"}
+    transport = httpx.MockTransport(lambda _: httpx.Response(201, content=raw, headers=headers))
+    if asynchronous:
+        async with AsyncDDMForgeClient(AsyncForgeClient("https://forge.test", transport=transport)) as client:
+            response = await client.call_operation("p", "op", {})
+    else:
+        with YoungLionForgeClient.connect("https://forge.test", transport=transport) as client:
+            response = client.call_operation("p", "op", {})
+
+    value = json.loads(raw)
+    assert isinstance(response, ForgeResponse)
+    assert response.root_kind == kind
+    assert response.data.to_dict() == (value if kind == "object" else {"value": value})
+    assert response.to_json_value() == value
+    assert type(response.to_json_value()) is type(value)
+    assert (response.status_code, response.request_id, response.cache_status, response.idempotent_replay) == (201, "saved", "hit", True)
