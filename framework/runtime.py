@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass, field
 from typing import Any
@@ -9,6 +10,7 @@ from .config import ForgeConfig, ProjectConfig
 from .datasources import DataSourceManager
 from .db import build_registry
 from .events import EventHub, build_event_hub
+from .io_tasks import finish_io
 from .media import build_media_store
 from .mongo import build_mongo_registry
 from .observability import measure_stage
@@ -17,6 +19,7 @@ from .rate_limit import MemoryRateLimiter, RedisRateLimiter
 from .settings import settings
 
 log = logging.getLogger("json_api_forge.runtime")
+_SERVICE_CLOSE_TIMEOUT = 10.0
 
 
 @dataclass(slots=True)
@@ -90,13 +93,25 @@ class RuntimeManager:
             if cfg.media.enabled:
                 runtime.media_store = build_media_store(cfg.media)
         except Exception:
-            await self._close_runtime(runtime, suppress=True)
+            await finish_io(self._close_runtime(runtime, suppress=True))
             raise
 
     async def start(self) -> None:
         if self._started:
             return
         self._closed = False
+        try:
+            await self._start_all()
+        except asyncio.CancelledError:
+            # Drain both the partially initialized project and previously
+            # acquired leases. Borrowed runtimes keep their owner's lease.
+            try:
+                await self.close()
+            except Exception:
+                log.exception("Runtime cleanup failed after startup cancellation")
+            raise
+
+    async def _start_all(self) -> None:
         for runtime in self.runtimes.values():
             if runtime.error_type:
                 continue
@@ -117,13 +132,13 @@ class RuntimeManager:
                 )
             except Exception as exc:
                 runtime.error_type = type(exc).__name__
-                await self._close_runtime(runtime, suppress=True)
+                await finish_io(self._close_runtime(runtime, suppress=True))
                 log.error("App unavailable project=%s error_type=%s; other apps remain active", runtime.config.slug, runtime.error_type)
         self._started = True
 
     async def _close_runtime(self, runtime: ProjectRuntime, *, suppress: bool) -> None:
         runtime.available = False
-        errors: list[Exception] = []
+        errors: list[BaseException] = []
         for attr, close_name in (
             ("event_hub", "close"),
             ("data_sources", "close"),
@@ -136,8 +151,8 @@ class RuntimeManager:
             if service is None:
                 continue
             try:
-                await getattr(service, close_name)()
-            except Exception as exc:
+                await asyncio.wait_for(getattr(service, close_name)(), timeout=_SERVICE_CLOSE_TIMEOUT)
+            except (Exception, asyncio.CancelledError) as exc:
                 log.exception("Project cleanup failed project=%s service=%s", runtime.config.slug, attr)
                 errors.append(exc)
             finally:
@@ -148,6 +163,9 @@ class RuntimeManager:
             raise RuntimeError(f"Project {runtime.config.slug}: {len(errors)} cleanup operation(s) failed") from errors[0]
 
     async def close(self) -> None:
+        await finish_io(self._close_all())
+
+    async def _close_all(self) -> None:
         if self._closed:
             return
         self._closed = True

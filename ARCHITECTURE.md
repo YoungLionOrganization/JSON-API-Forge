@@ -132,7 +132,7 @@ Static review; confirm reproduction before changing behavior. Impact is engineer
 
 ### 2.4 Guard startup cancellation
 
-**Implementation / acceptance:** Track partial ownership before awaited init; cancellation cleanup shielded only within bounded deadline, then re-raise original cancellation.
+**Implementation / acceptance:** Track partial ownership before awaited init; cancellation cleanup shielded only within bounded deadline, then re-raise original cancellation. **Verification evidence:** Linux Python 3.13, b57a7a5 + runtime patch adapted from 30f1022 (PR #204). Four regressions failed before, passed after in tests/test_runtime_start_cancellation.py. SQL and Mongo startup cancellation releases owned services once and preserves borrowed leases under repeated cancellation. framework/runtime.py applies a cooperative 10 s timeout per service, not a process-wide deadline. Full shutdown and live driver checks remain under 2.6 and 8.4.
 
 ### 2.5 Define capability readiness
 
