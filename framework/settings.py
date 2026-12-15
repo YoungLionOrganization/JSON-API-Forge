@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     readiness_timeout_seconds: float = Field(default=3.0, gt=0, le=60)
     readiness_max_concurrency: int = Field(default=8, ge=1, le=64)
     readiness_cache_seconds: float = Field(default=0.5, ge=0, le=5)
+    realtime_send_timeout_seconds: float = Field(default=10, gt=0, le=300)
 
     # The remote editor control plane is deliberately disabled by default. It
     # has an independent credential and network policy from application API

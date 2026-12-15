@@ -15,3 +15,8 @@ disconnect cancels the listener and waits for Redis cleanup. A publisher can
 leave one asynchronous cleanup in progress per hub. Later publishers wait for
 their own cleanup while that slot is occupied. Hub shutdown drains both active
 and retiring listeners.
+
+`REALTIME_SEND_TIMEOUT_SECONDS` limits each WebSocket event send (default 10
+seconds, positive and at most 300). On timeout the sender requests close with
+code 1013 and allows one more interval for that handshake. The connection slot
+is released when the sender exits. The ASGI transport must honor cancellation.

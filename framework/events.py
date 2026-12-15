@@ -11,7 +11,23 @@ from typing import Any
 
 from fastapi import HTTPException, WebSocket
 
+from .settings import settings
+
 log = logging.getLogger("json_api_forge.events")
+
+
+async def _send_with_timeout(operation) -> None:
+    # On Python 3.10 wait_for can lose disconnect cancellation when a send completes concurrently.
+    task = asyncio.create_task(operation)
+    try:
+        done, _ = await asyncio.wait({task}, timeout=settings.realtime_send_timeout_seconds)
+        if not done:
+            raise asyncio.TimeoutError
+    except BaseException:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        raise
+    task.result()
 
 
 @dataclass(eq=False)
@@ -71,10 +87,18 @@ class EventHub:
         try:
             while True:
                 event = await client.queue.get()
-                await client.websocket.send_json(event)
+                await _send_with_timeout(client.websocket.send_json(event))
+        except asyncio.TimeoutError:
+            log.warning("Realtime WebSocket send timed out")
+            try:
+                await _send_with_timeout(client.websocket.close(code=1013))
+            except Exception as exc:
+                log.warning("Realtime WebSocket close failed error_type=%s", type(exc).__name__)
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception as exc:
+            log.debug("Realtime WebSocket sender stopped error_type=%s", type(exc).__name__)
+        finally:
             async with self._lock:
                 self._websockets[channel].discard(client)
 
