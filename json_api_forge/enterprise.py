@@ -10,8 +10,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from enum import Enum
 from itertools import islice
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, TypeGuard, TypeVar
 
+from ._deadline import ClusterBudget, validate_timeout
 from ._io import wait_owned
 from .client import AsyncForgeClient, ForgeClient, _route, _segment, _transient_transport_error
 from .errors import ForgeClusterUnavailable, ForgeHTTPError, ForgeTransportError
@@ -74,7 +75,7 @@ class BulkResult(Generic[T]):
         return self.error is None
 
 
-def _retryable(error: Exception) -> bool:
+def _retryable(error: Exception) -> TypeGuard[ForgeHTTPError | ForgeTransportError]:
     if isinstance(error, ForgeTransportError):
         return _transient_transport_error(error.__cause__)
     return isinstance(error, ForgeHTTPError) and error.status_code >= 500
@@ -134,6 +135,8 @@ class ForgeCluster:
         *,
         strategy: RoutingStrategy = RoutingStrategy.ROUND_ROBIN,
         circuit_breaker: CircuitBreakerPolicy | None = None,
+        total_timeout: float | None = None,
+        max_attempts: int | None = None,
         client_factory: Callable[[ForgeEndpoint], ForgeClient] | None = None,
     ):
         if not endpoints:
@@ -141,6 +144,11 @@ class ForgeCluster:
         names = [endpoint.name for endpoint in endpoints]
         if len(names) != len(set(names)):
             raise ValueError("endpoint names must be unique")
+        validate_timeout(total_timeout)
+        if max_attempts is not None and (type(max_attempts) is not int or max_attempts < 1):
+            raise ValueError("max_attempts must be a positive integer")
+        self._total_timeout = total_timeout
+        self._max_attempts = max_attempts
         self.endpoints = tuple(endpoints)
         self.strategy = RoutingStrategy(strategy)
         self.circuit_breaker = circuit_breaker or CircuitBreakerPolicy()
@@ -200,9 +208,17 @@ class ForgeCluster:
 
     def request(self, method: str, path: str, *, routing_key: str | None = None, **kwargs: Any) -> ForgeResponse[Any]:
         options = dict(kwargs)
-        options.setdefault("request_id", str(uuid.uuid4()))
+        if options.get("request_id") is None:
+            options["request_id"] = str(uuid.uuid4())
+        budget = ClusterBudget(self._total_timeout, self._max_attempts)
+        if self._total_timeout is not None or self._max_attempts is not None:
+            options["_budget"] = budget
         failures: list[str] = []
         for endpoint in self._ordered(routing_key):
+            budget.deadline.remaining()
+            if not budget.reserve():
+                failures.append("cluster attempt limit reached")
+                break
             try:
                 response = self._clients[endpoint.name].request(method, path, **options)
             except Exception as exc:
@@ -211,6 +227,8 @@ class ForgeCluster:
                 self._failure(endpoint)
                 if not _failover_permitted(method, options):
                     raise
+                budget.deadline.last_error = exc
+                budget.deadline.remaining()
                 failures.append(f"{endpoint.name}: {exc}")
                 continue
             self._success(endpoint)
@@ -326,6 +344,8 @@ class AsyncForgeCluster:
         *,
         strategy: RoutingStrategy = RoutingStrategy.ROUND_ROBIN,
         circuit_breaker: CircuitBreakerPolicy | None = None,
+        total_timeout: float | None = None,
+        max_attempts: int | None = None,
         client_factory: Callable[[ForgeEndpoint], AsyncForgeClient] | None = None,
     ):
         if not endpoints:
@@ -333,6 +353,11 @@ class AsyncForgeCluster:
         names = [endpoint.name for endpoint in endpoints]
         if len(names) != len(set(names)):
             raise ValueError("endpoint names must be unique")
+        validate_timeout(total_timeout)
+        if max_attempts is not None and (type(max_attempts) is not int or max_attempts < 1):
+            raise ValueError("max_attempts must be a positive integer")
+        self._total_timeout = total_timeout
+        self._max_attempts = max_attempts
         self.endpoints = tuple(endpoints)
         self.strategy = RoutingStrategy(strategy)
         self.circuit_breaker = circuit_breaker or CircuitBreakerPolicy()
@@ -349,6 +374,8 @@ class AsyncForgeCluster:
         *,
         strategy: RoutingStrategy = RoutingStrategy.ROUND_ROBIN,
         circuit_breaker: CircuitBreakerPolicy | None = None,
+        total_timeout: float | None = None,
+        max_attempts: int | None = None,
         client_factory: Callable[[ForgeEndpoint], AsyncForgeClient] | None = None,
     ) -> AsyncForgeCluster:
         """Build a cluster and drain earlier clients if a later factory raises."""
@@ -361,7 +388,14 @@ class AsyncForgeCluster:
             return client
 
         try:
-            return cls(endpoints, strategy=strategy, circuit_breaker=circuit_breaker, client_factory=acquire)
+            return cls(
+                endpoints,
+                strategy=strategy,
+                circuit_breaker=circuit_breaker,
+                total_timeout=total_timeout,
+                max_attempts=max_attempts,
+                client_factory=acquire,
+            )
         except BaseException:
             await _close_async_clients(acquired)
             raise
@@ -401,9 +435,17 @@ class AsyncForgeCluster:
 
     async def request(self, method: str, path: str, *, routing_key: str | None = None, **kwargs: Any) -> ForgeResponse[Any]:
         options = dict(kwargs)
-        options.setdefault("request_id", str(uuid.uuid4()))
+        if options.get("request_id") is None:
+            options["request_id"] = str(uuid.uuid4())
+        budget = ClusterBudget(self._total_timeout, self._max_attempts)
+        if self._total_timeout is not None or self._max_attempts is not None:
+            options["_budget"] = budget
         failures: list[str] = []
         for endpoint in await self._ordered(routing_key):
+            budget.deadline.remaining()
+            if not budget.reserve():
+                failures.append("cluster attempt limit reached")
+                break
             try:
                 response = await self._clients[endpoint.name].request(method, path, **options)
             except Exception as exc:
@@ -412,6 +454,8 @@ class AsyncForgeCluster:
                 self._failure(endpoint)
                 if not _failover_permitted(method, options):
                     raise
+                budget.deadline.last_error = exc
+                budget.deadline.remaining()
                 failures.append(f"{endpoint.name}: {exc}")
                 continue
             self._success(endpoint)

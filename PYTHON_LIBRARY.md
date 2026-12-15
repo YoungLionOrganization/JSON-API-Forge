@@ -27,6 +27,8 @@ The synchronous client snapshots credentials and their revision together under a
 
 ## Cluster ownership
 
+Pass `max_attempts=3, total_timeout=5.0` to either cluster constructor or `AsyncForgeCluster.create` to allow up to three SDK attempts in five seconds per request. Both limits default to None. Endpoint retries count against the same cap and backoff consumes elapsed time. Shorter client deadlines still apply. Exhausted attempts give `ForgeClusterUnavailable` on eligible failover, while deadline expiry raises `ForgeDeadlineExceeded`. The same sync and cleanup limits described below apply. Custom client overrides must forward request keyword arguments to the SDK. Extra sends inside a custom transport are outside the attempt count.
+
 Give each endpoint its own client. The factory owns unfinished allocations until it returns a client, then the cluster owns that client. `ForgeCluster(...)` closes previously returned clients on factory failure. For async construction use `async with await AsyncForgeCluster.create(endpoints, client_factory=factory) as cluster:` to await rollback before an error escapes. The existing synchronous `AsyncForgeCluster(...)` constructor cannot await cleanup if a later client fails. Migrate fallible factories to `create`.
 
 Cleanup attempts all acquired clients and preserves the factory error if a close fails. Cancellation during async rollback propagates after cleanup. Custom close methods must finish in bounded time.

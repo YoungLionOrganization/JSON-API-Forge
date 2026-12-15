@@ -17,7 +17,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 import httpx
 
-from ._deadline import Deadline
+from ._deadline import ClusterBudget, Deadline
 from ._io import run_io, wait_owned
 from .errors import (
     ForgeDeadlineExceeded,
@@ -419,8 +419,10 @@ class ForgeClient:
         retry_idempotent_operation: bool = False,
         expect_json: bool = True,
         max_response_bytes: int | None = None,
+        _budget: ClusterBudget | None = None,
     ) -> ForgeResponse[Any]:
-        deadline = Deadline(self.retry_policy.total_timeout if self.retry_policy else None)
+        total_timeout = self.retry_policy.total_timeout if self.retry_policy else None
+        deadline = Deadline(total_timeout) if _budget is None else _budget.endpoint_deadline(total_timeout)
         normalized_method = method.upper()
         if not _HEADER_NAME.fullmatch(normalized_method):
             raise ValueError("method must be an HTTP token")
@@ -487,6 +489,7 @@ class ForgeClient:
                     or not policy.permits(
                         normalized_method, idempotency_key=idempotency_key, retry_idempotent_operation=retry_idempotent_operation
                     )
+                    or (_budget is not None and not _budget.reserve())
                 ):
                     raise
                 time.sleep(deadline.before_sleep(policy.delay(attempt, retry_after=exc.retry_after), exc))
@@ -506,6 +509,7 @@ class ForgeClient:
                     or not policy.permits(
                         normalized_method, idempotency_key=idempotency_key, retry_idempotent_operation=retry_idempotent_operation
                     )
+                    or (_budget is not None and not _budget.reserve())
                 ):
                     raise wrapped from exc
                 time.sleep(deadline.before_sleep(policy.delay(attempt), wrapped))
@@ -676,8 +680,10 @@ class AsyncForgeClient:
         retry_idempotent_operation: bool = False,
         expect_json: bool = True,
         max_response_bytes: int | None = None,
+        _budget: ClusterBudget | None = None,
     ) -> ForgeResponse[Any]:
-        deadline = Deadline(self.retry_policy.total_timeout if self.retry_policy else None)
+        total_timeout = self.retry_policy.total_timeout if self.retry_policy else None
+        deadline = Deadline(total_timeout) if _budget is None else _budget.endpoint_deadline(total_timeout)
         normalized_method = method.upper()
         if not _HEADER_NAME.fullmatch(normalized_method):
             raise ValueError("method must be an HTTP token")
@@ -755,6 +761,7 @@ class AsyncForgeClient:
                     or not policy.permits(
                         normalized_method, idempotency_key=idempotency_key, retry_idempotent_operation=retry_idempotent_operation
                     )
+                    or (_budget is not None and not _budget.reserve())
                 ):
                     raise
                 await asyncio.sleep(deadline.before_sleep(policy.delay(attempt, retry_after=exc.retry_after), exc))
@@ -774,6 +781,7 @@ class AsyncForgeClient:
                     or not policy.permits(
                         normalized_method, idempotency_key=idempotency_key, retry_idempotent_operation=retry_idempotent_operation
                     )
+                    or (_budget is not None and not _budget.reserve())
                 ):
                     raise wrapped from exc
                 await asyncio.sleep(deadline.before_sleep(policy.delay(attempt), wrapped))

@@ -32,3 +32,27 @@ class Deadline:
         if remaining is not None and delay >= remaining:
             raise ForgeDeadlineExceeded("Retry delay would exhaust request deadline") from error
         return delay
+
+
+class ClusterBudget:
+    """Per-request admission shared by the endpoint loop and client retries."""
+
+    def __init__(self, seconds: float | None, attempts: int | None):
+        self.deadline = Deadline(seconds)
+        self.attempts = attempts
+
+    def reserve(self) -> bool:
+        if self.attempts is None:
+            return True
+        if self.attempts == 0:
+            return False
+        self.attempts -= 1
+        return True
+
+    def endpoint_deadline(self, timeout: float | None) -> Deadline:
+        local = Deadline(timeout)
+        outer = self.deadline.expires
+        if outer is not None and (local.expires is None or outer < local.expires):
+            local.expires = outer
+        local.last_error = self.deadline.last_error
+        return local

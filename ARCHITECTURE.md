@@ -1066,6 +1066,8 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Cluster attempt ceiling and monotonic remaining time across endpoint retries/backoff, no multiplicative unbounded delay.
 
+**Verification evidence:** See 14.8 for the revision, deterministic two-limit fixture, commands, results and limitations.
+
 ### 14.3 Define safe failover error classes
 
 **Implementation / acceptance:** Only documented transient failures and allowed operation replay; permanent TLS/auth/validation/protocol errors not indiscriminately retried.
@@ -1121,6 +1123,8 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-libr
 - Add focused regression tests and pass SDK CI; keep the PR independently reviewable.
 
 Static review: confirm behavior before implementation. Priority is an engineering impact estimate, not CVSS.
+
+**Verification evidence:** 14.2 and local 14.8, Linux x86_64 at ac74b2540e3832b3464991d5d05df8dfb66f580c plus cluster budget changes. All 15 new tests in tests/test_cluster_budget.py failed before implementation. With three mock endpoints, two local attempts each, HTTP 503 and one simulated second per send, both sync and async stopped after first, first, second under either cap. Read timeouts fell from 3 to 2 to 1 seconds under the shared deadline. `python -m pytest -q tests` passed 455, skipped 4 per CPython 3.10–3.14. On 3.13.5 `pytest -q --cov=json_api_forge --cov-report=json` reached 93.91% and critical gates passed. No live latency claim. Custom transports and cleanup can exceed elapsed time. Hosted matrix pending.
 
 ### 14.9 Expose structured cluster failure diagnostics
 
