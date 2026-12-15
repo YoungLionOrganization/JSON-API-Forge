@@ -204,10 +204,13 @@ def _project(tmp_path: Path) -> ProjectConfig:
     )
 
 
-def _build_app(monkeypatch, tmp_path):
+def _build_app(monkeypatch, tmp_path, *, sse=False):
     import framework.routers.project as router
 
     project = _project(tmp_path)
+    if sse:
+        project.event_channels[0].sse_enabled = True
+        project.event_channels[0].heartbeat_seconds = 1
     cache = FakeCache()
     data_sources = FakeDataSources()
     event_hub = FakeEventHub()
@@ -473,3 +476,29 @@ def test_strict_json_and_utf8_event_budget(monkeypatch, tmp_path):
         assert client.post(events, json={"x": "ç" * 508}).status_code == 200
         assert client.post(events, json={"x": "ç" * 508 + "!"}).status_code == 413
         assert len(runtime.event_hub.events) == 1
+
+
+async def test_idle_sse_survives_heartbeats_and_releases_subscription(monkeypatch, tmp_path):
+    import asyncio
+
+    from framework.events import EventHub
+
+    app, runtime = _build_app(monkeypatch, tmp_path, sse=True)
+    hub = runtime.event_hub = EventHub()
+
+    async def connected():
+        return False
+
+    request = SimpleNamespace(state=SimpleNamespace(), is_disconnected=connected)
+    endpoint = next(route.endpoint for route in app.routes if route.path.endswith("/updates/stream"))
+    response = await endpoint(request)
+    stream = response.body_iterator
+    try:
+        for _ in range(2):
+            assert await asyncio.wait_for(anext(stream), 3) == b": heartbeat\n\n"
+            assert len(hub._subscribers["updates"]) == 1
+        assert await hub.publish("updates", {"n": 1}) == 1
+        assert await asyncio.wait_for(anext(stream), 3) == b'data: {"n":1}\n\n'
+    finally:
+        await stream.aclose()
+    assert not hub._subscribers.get("updates")

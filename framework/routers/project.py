@@ -987,16 +987,24 @@ def register_project_routes(*, app, runtime, principal_for, require, hide_intern
 
                 async def stream():
                     subscription = _rt.event_hub.subscribe(_c.name, _c.queue_size, max_subscribers=_c.max_sse_connections)
+                    pending = None
                     try:
                         while True:
-                            try:
-                                event = await asyncio.wait_for(anext(subscription), timeout=_c.heartbeat_seconds)
+                            if pending is None:
+                                pending = asyncio.create_task(anext(subscription))
+                            done, _ = await asyncio.wait({pending}, timeout=_c.heartbeat_seconds)
+                            if done:
+                                event = pending.result()
+                                pending = None
                                 yield sse_encode(event)
-                            except asyncio.TimeoutError:
+                            else:
                                 yield b": heartbeat\n\n"
                             if await request.is_disconnected():
                                 break
                     finally:
+                        if pending is not None:
+                            pending.cancel()
+                            await asyncio.gather(pending, return_exceptions=True)
                         await subscription.aclose()
 
                 return StreamingResponse(
