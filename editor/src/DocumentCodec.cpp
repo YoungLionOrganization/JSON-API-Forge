@@ -10,6 +10,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
+#include <QTemporaryDir>
 
 namespace {
 // Qt has already checked the syntax. Inspect the source before handing its
@@ -241,4 +242,44 @@ bool DocumentCodec::saveAtomically(const QString &path, const QByteArray &bytes,
         *errorMessage = error;
     }
     return saved;
+}
+
+bool DocumentCodec::createLocalProject(const QString &workspace, const QString &name,
+                                       const std::function<bool(const QDir &, QString &)> &writeFiles, QString &error)
+{
+    if (!isLocalDirectory(workspace) || name.isEmpty() || name.contains(u'/') || name.contains(u'\\')
+        || name.contains(u':') || name.contains(QChar::Null) || name == QStringLiteral(".") || name == QStringLiteral("..")) {
+        error = QStringLiteral("Choose a local workspace and a safe directory name.");
+        return false;
+    }
+    const auto canonical = QFileInfo(workspace).canonicalFilePath();
+    if (canonical.isEmpty()) {
+        error = QStringLiteral("Could not resolve the workspace directory.");
+        return false;
+    }
+    const QDir root(canonical);
+    const QFileInfo target(root.filePath(name));
+    if (target.exists() || target.isSymLink()) {
+        error = QStringLiteral("The project target already exists or is unavailable.");
+        return false;
+    }
+    QTemporaryDir staging(root.filePath(QStringLiteral(".forge-project-XXXXXX")));
+    if (!staging.isValid()) {
+        error = staging.errorString();
+        return false;
+    }
+    const QDir stage(staging.path());
+    if (!stage.mkdir(QStringLiteral("config")) || !stage.mkdir(QStringLiteral("hooks"))) {
+        error = QStringLiteral("Could not create the project directory structure.");
+        return false;
+    }
+    if (!writeFiles(stage, error)) {
+        return false;
+    }
+    if (!QDir().rename(staging.path(), target.filePath())) {
+        error = QStringLiteral("Could not publish the project. Check permissions and the target name.");
+        return false;
+    }
+    staging.setAutoRemove(false);
+    return true;
 }

@@ -194,7 +194,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/Editor/edit
 - Add focused Qt regression tests; verify Windows, Linux and macOS behavior where relevant.
 - Preserve backward compatibility or document migration; pass Editor CI with an isolated PR.
 
-Static-review finding: reproduce and validate before changing behavior. Priority is engineering impact, not CVSS.
+**Verification evidence:** Partial for 2.10 on Debian 13 x86_64, GCC and Qt 6.8.2 offscreen. At 11eebe44872d34a1862c4547623d646098764e05 with the original direct-write logic extracted, `projectPublication` left a project after a directory blocked the second write. With DocumentCodec staging and MainWindow integration, the same test passed, including cleanup, retry and collision checks. Direct g++ builds of both Qt test binaries passed (36 core with exampleApps ac62e1d, 61 UI, plus `editor/tests/run_server_contract.py` against main b57a7a5). Windows, macOS and CI remain pending. Process termination can leave a hidden staging directory.
 
 ## 3.0 Document codec JSON and authoritative validation
 

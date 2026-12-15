@@ -57,6 +57,7 @@ private slots:
     void localDocumentByteBoundary();
     void linkedDocumentParent();
     void conditionalLocalSave();
+    void projectPublication();
     void atomicSaveAndDigest();
     void serverUrlPolicy();
     void tokenPolicy();
@@ -267,6 +268,42 @@ void EditorCoreTests::linkedDocumentParent()
     QVERIFY(DocumentCodec::readLocal(file, bytes, error));
     QCOMPARE(bytes, original);
 #endif
+}
+
+void EditorCoreTests::projectPublication()
+{
+    QTemporaryDir workspace;
+    QVERIFY(workspace.isValid());
+    const QString name = QStringLiteral("My Project");
+    const QDir target(workspace.filePath(name));
+    QString error;
+    bool wroteManifest = false;
+    auto write = [&](const QDir &stage, QString &message) {
+        wroteManifest = DocumentCodec::saveAtomically(stage.filePath(QStringLiteral("app.json")), "{}", &message);
+        return wroteManifest && DocumentCodec::saveAtomically(
+            stage.filePath(QStringLiteral("config/10-databases.json")), "{}", &message);
+    };
+    auto interrupt = [&](const QDir &stage, QString &message) {
+        // Make the second file unwritable even when running with elevated privileges.
+        if (!stage.mkdir(QStringLiteral("config/10-databases.json"))) {
+            return false;
+        }
+        return write(stage, message);
+    };
+    QVERIFY(!DocumentCodec::createLocalProject(workspace.path(), name, interrupt, error));
+    QVERIFY(wroteManifest);
+    QVERIFY(!error.isEmpty());
+    QVERIFY(!target.exists());
+    QVERIFY(QDir(workspace.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty());
+
+    QVERIFY2(DocumentCodec::createLocalProject(workspace.path(), name, write, error), qPrintable(error));
+    QVERIFY(target.exists(QStringLiteral("app.json")));
+    QVERIFY(target.exists(QStringLiteral("config/10-databases.json")));
+    QVERIFY(target.exists(QStringLiteral("hooks")));
+    wroteManifest = false;
+    QVERIFY(!DocumentCodec::createLocalProject(workspace.path(), name, write, error));
+    QVERIFY(!DocumentCodec::createLocalProject(workspace.path(), QStringLiteral("../other"), write, error));
+    QVERIFY(!wroteManifest);
 }
 
 void EditorCoreTests::conditionalLocalSave()

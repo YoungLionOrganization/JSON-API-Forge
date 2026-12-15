@@ -1105,18 +1105,6 @@ void MainWindow::createProject()
         m_api->createProject(name, slug);
         return;
     }
-    if (m_workspaceRoot.isEmpty() || name.contains(u'/') || name.contains(u'\\') || name == QStringLiteral(".")
-        || name == QStringLiteral("..")) {
-        QMessageBox::warning(this, QStringLiteral("Invalid project"), QStringLiteral("Choose a local workspace and a safe directory name."));
-        return;
-    }
-    const QDir apps(m_workspaceRoot);
-    const auto target = apps.filePath(name);
-    if (QFileInfo::exists(target) || !QDir().mkpath(QDir(target).filePath(QStringLiteral("config")))) {
-        QMessageBox::warning(this, QStringLiteral("Create failed"), QStringLiteral("The target exists or could not be created."));
-        return;
-    }
-    QDir().mkpath(QDir(target).filePath(QStringLiteral("hooks")));
     const QJsonObject manifest{{QStringLiteral("$schema"), QStringLiteral("../../schemas/manifest.schema.json")},
                                {QStringLiteral("slug"), slug},
                                {QStringLiteral("name"), name},
@@ -1129,10 +1117,13 @@ void MainWindow::createProject()
                       QJsonObject{{QStringLiteral("url"),
                                    QStringLiteral("$env:%1_DATABASE_URL:-sqlite+aiosqlite:///./data/%2.db")
                                        .arg(QString(slug).toUpper().replace(u'-', u'_'), slug)}}}}}};
+    const auto writeFiles = [&](const QDir &stage, QString &message) {
+        return DocumentCodec::saveAtomically(stage.filePath(QStringLiteral("app.json")), DocumentCodec::prettyJson(manifest), &message)
+            && DocumentCodec::saveAtomically(stage.filePath(QStringLiteral("config/10-databases.json")),
+                                             DocumentCodec::prettyJson(databases), &message);
+    };
     QString error;
-    if (!DocumentCodec::saveAtomically(QDir(target).filePath(QStringLiteral("app.json")), DocumentCodec::prettyJson(manifest), &error)
-        || !DocumentCodec::saveAtomically(QDir(target).filePath(QStringLiteral("config/10-databases.json")),
-                                          DocumentCodec::prettyJson(databases), &error)) {
+    if (!DocumentCodec::createLocalProject(m_workspaceRoot, name, writeFiles, error)) {
         QMessageBox::critical(this, QStringLiteral("Create failed"), error);
         return;
     }
