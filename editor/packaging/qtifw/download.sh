@@ -8,14 +8,9 @@ download() {
         --retry 3 --connect-timeout 20 --max-time 300 --output "$2" "$1/$archive"
 }
 
-# Regional mirrors can return HTTP 404 even for a published package.
-# Preserve TLS and transport failures instead of switching hosts.
-for host in https://download.qt.io https://ftp.fau.de/qtproject https://mirrors.dotsrc.org/qtproject; do
-    if download "$host" "$2"; then
-        exit 0
-    else
-        status=$?
-        if [[ $status != 22 ]]; then exit "$status"; fi
-    fi
-done
-exit 22
+# Qt redirects to regional mirrors. Try one listed mirror on HTTP errors only.
+download https://download.qt.io "$2" || {
+    status=$?
+    if [[ $status != 22 ]]; then exit "$status"; fi
+    download https://ftp.fau.de/qtproject "$2"
+}
