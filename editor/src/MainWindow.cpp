@@ -906,6 +906,7 @@ void MainWindow::loadDocument(const QString &path, const QByteArray &content, co
         if (DocumentCodec::parseObject(content, &graph, &graphError) && m_graphEditor->setDocument(graph, &graphError)) {
             showGraphMode();
         } else {
+            m_graphEditor->setDocument(GraphModel::emptyDocument());
             showCodeMode();
             showStatusMessage(QStringLiteral("Graph opened as code because it is invalid: %1").arg(graphError), 8000);
         }
@@ -1347,7 +1348,7 @@ void MainWindow::showGraphMode()
     QJsonObject object;
     QString error;
     if (!DocumentCodec::parseObject(m_codeEditor->toPlainText().toUtf8(), &object, &error)
-        || !m_graphEditor->setDocument(object, &error)) {
+        || (object != m_graphEditor->document() && !m_graphEditor->setDocument(object, &error))) {
         m_graphButton->setChecked(false);
         QMessageBox::warning(this, QStringLiteral("Cannot open graph mode"), error);
         return;

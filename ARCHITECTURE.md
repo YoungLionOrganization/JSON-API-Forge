@@ -725,7 +725,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Reported context / source:**
 
-Graph node, edge, layout and inspector changes need reversible transactions comparable to the visual editor.
+NodeGraphEditor snapshots each committed GraphModel with selected node and edge IDs. A canvas drag commits on release. Undo and redo rebuild the scene and restore selection. The current graph is always retained, with up to 30 changes in a 16 MiB compact JSON budget.
 
 Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/Editor/editor/src/NodeGraphEditor.cpp#L789-L954
 

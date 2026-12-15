@@ -3,6 +3,7 @@
 #include "GraphModel.hpp"
 
 #include <QHash>
+#include <QSet>
 #include <QWidget>
 
 class QGraphicsItem;
@@ -12,6 +13,7 @@ class QLineEdit;
 class QListWidget;
 class QPlainTextEdit;
 class QPushButton;
+class QToolButton;
 
 class NodeGraphEditor final : public QWidget {
     Q_OBJECT
@@ -44,6 +46,19 @@ private:
     void fitGraph();
     void notifyChanged();
 
+    struct Snapshot {
+        GraphModel model;
+        QSet<QString> nodes;
+        QSet<QString> edges;
+        qsizetype bytes;
+    };
+    void recordSnapshot();
+    void restoreSnapshot(qsizetype index);
+    void rememberSelection();
+    QList<Snapshot> m_history;
+    qsizetype m_index = 0;
+    QToolButton *m_undo = nullptr;
+    QToolButton *m_redo = nullptr;
     GraphModel m_model;
     QListWidget *m_palette = nullptr;
     QGraphicsScene *m_scene = nullptr;

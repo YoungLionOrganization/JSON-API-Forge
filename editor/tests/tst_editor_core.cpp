@@ -68,6 +68,7 @@ private slots:
     void errorClassificationPolicy();
     void editorPreferenceBounds();
     void graphRightDragPanPolicy();
+    void graphUndoTransactions();
     void graphWireSceneRebuildPolicy();
     void accountSessionTransportPolicy();
     void callTicketUrlPolicy();
@@ -708,6 +709,45 @@ void EditorCoreTests::editorPreferenceBounds()
     QCOMPARE(loaded.rightDragPan, false);
     QCOMPARE(loaded.graphZoomSensitivity, 1.4);
     QCOMPARE(loaded.serverHistory, QStringList{QStringLiteral("https://forge.example.com")});
+}
+
+void EditorCoreTests::graphUndoTransactions()
+{
+    NodeGraphEditor editor;
+    const auto original = NodeGraphEditor::starterDocument(QStringLiteral("config/operation.json"));
+    QVERIFY(editor.setDocument(original));
+    auto *view = editor.findChild<QGraphicsView *>(QStringLiteral("graphCanvas"));
+    QVERIFY(view);
+    auto *scene = view->scene();
+    QSignalSpy changed(&editor, &NodeGraphEditor::documentChanged);
+    for (auto *item : scene->items()) {
+        if (item->flags().testFlag(QGraphicsItem::ItemIsMovable)) {
+            item->setSelected(true);
+            if (scene->selectedItems().size() == 2) { break; }
+        }
+    }
+    QCOMPARE(scene->selectedItems().size(), 2);
+    QTest::keyClick(view, Qt::Key_Delete);
+    const auto removed = editor.document();
+    QVERIFY(removed != original);
+    QCOMPARE(changed.count(), 1);
+    QTest::keySequence(view, QKeySequence::Undo);
+    QCOMPARE(DocumentCodec::prettyJson(editor.document()), DocumentCodec::prettyJson(original));
+    QCOMPARE(scene->selectedItems().size(), 2);
+    QTest::keySequence(view, QKeySequence::Redo);
+    QCOMPARE(editor.document(), removed);
+    QCOMPARE(changed.count(), 3);
+    QTest::keySequence(view, QKeySequence::Undo);
+    scene->selectedItems().first()->moveBy(45, 30);
+    const auto moved = editor.document();
+    QVERIFY(moved != original);
+    QTest::keySequence(view, QKeySequence::Redo);
+    QCOMPARE(editor.document(), moved);
+    QTest::keySequence(view, QKeySequence::Undo);
+    QCOMPARE(editor.document(), original);
+    QVERIFY(editor.setDocument(original));
+    QTest::keySequence(view, QKeySequence::Redo);
+    QCOMPARE(editor.document(), original);
 }
 
 void EditorCoreTests::graphRightDragPanPolicy()

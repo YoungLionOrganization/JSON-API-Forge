@@ -253,6 +253,8 @@ public:
     std::function<void(const QByteArray &, const QPointF &)> nodeDropped;
     std::function<void(const QString &, const QString &)> nodesConnected;
     std::function<void()> deleteRequested;
+    std::function<void()> dragFinished;
+    std::function<void(int)> historyRequested;
     std::function<void(const QPoint &)> contextMenuRequested;
 
     void cancelInteractions()
@@ -343,6 +345,11 @@ protected:
 
     void keyPressEvent(QKeyEvent *event) override
     {
+        if (event->matches(QKeySequence::Undo) || event->matches(QKeySequence::Redo)) {
+            historyRequested(event->matches(QKeySequence::Undo) ? -1 : 1);
+            event->accept();
+            return;
+        }
         if ((event->key() == Qt::Key_Delete || event->key() == Qt::Key_Backspace) && deleteRequested) {
             deleteRequested();
             event->accept();
@@ -443,6 +450,7 @@ protected:
             return;
         }
         QGraphicsView::mouseReleaseEvent(event);
+        if (event->button() == Qt::LeftButton) { dragFinished(); }
     }
 
     void contextMenuEvent(QContextMenuEvent *event) override
@@ -518,6 +526,10 @@ NodeGraphEditor::NodeGraphEditor(QWidget *parent)
         toolbarLayout->addWidget(button);
         return button;
     };
+    m_undo = addTool(tr("Undo"), tr("Undo graph edit"));
+    m_redo = addTool(tr("Redo"), tr("Redo graph edit"));
+    connect(m_undo, &QToolButton::clicked, this, [this] { restoreSnapshot(m_index - 1); });
+    connect(m_redo, &QToolButton::clicked, this, [this] { restoreSnapshot(m_index + 1); });
     auto *validateButton = addTool(QStringLiteral("✓ Validate"), QStringLiteral("Validate graph structure and execution DAG"));
     auto *layoutButton = addTool(QStringLiteral("Auto layout"), QStringLiteral("Arrange nodes in topological order"));
     auto *fitButton = addTool(QStringLiteral("Fit"), QStringLiteral("Fit all nodes in the canvas"));
@@ -585,6 +597,8 @@ NodeGraphEditor::NodeGraphEditor(QWidget *parent)
     auto *view = static_cast<GraphView *>(m_view);
     view->nodeDropped = [this](const QByteArray &payload, const QPointF &position) { addNodeFromPayload(payload, position); };
     view->nodesConnected = [this](const QString &source, const QString &target) { connectNodes(source, target); };
+    view->historyRequested = [this](int step) { restoreSnapshot(m_index + step); };
+    view->dragFinished = [this] { notifyChanged(); };
     view->deleteRequested = [this] { deleteSelection(); };
     view->contextMenuRequested = [this](const QPoint &globalPosition) {
         QMenu menu(this);
@@ -613,6 +627,7 @@ NodeGraphEditor::NodeGraphEditor(QWidget *parent)
     connect(deleteButton, &QToolButton::clicked, this, &NodeGraphEditor::deleteSelection);
     connect(compileButton, &QToolButton::clicked, this, &NodeGraphEditor::showCompiledPreview);
     installPalette();
+    recordSnapshot();
     rebuildScene();
 }
 
@@ -691,6 +706,8 @@ bool NodeGraphEditor::setDocument(const QJsonObject &document, QString *errorMes
     if (!m_model.setDocument(document, errorMessage)) {
         return false;
     }
+    m_history.clear();
+    recordSnapshot();
     rebuildScene();
     QTimer::singleShot(0, this, &NodeGraphEditor::fitGraph);
     return true;
@@ -757,7 +774,7 @@ void NodeGraphEditor::rebuildScene()
             }
             if (m_model.moveNode(nodeId, position)) {
                 updateConnections();
-                notifyChanged();
+                if (!m_scene->mouseGrabberItem()) { notifyChanged(); }
             }
         };
         m_scene->addItem(item);
@@ -825,6 +842,9 @@ void NodeGraphEditor::showSelection()
 {
     if (m_updating) {
         return;
+    }
+    if (m_model.document() == m_history.at(m_index).model.document()) {
+        rememberSelection();
     }
     GraphNodeItem *selected = nullptr;
     for (auto *item : m_scene->selectedItems()) {
@@ -993,9 +1013,61 @@ void NodeGraphEditor::fitGraph()
     }
 }
 
+void NodeGraphEditor::rememberSelection()
+{
+    auto &state = m_history[m_index];
+    state.nodes.clear();
+    state.edges.clear();
+    for (auto *item : m_scene->selectedItems()) {
+        if (item->type() == NodeItemType) {
+            state.nodes.insert(static_cast<GraphNodeItem *>(item)->nodeId());
+        } else if (item->type() == EdgeItemType) {
+            state.edges.insert(static_cast<GraphEdgeItem *>(item)->edgeId());
+        }
+    }
+}
+
+void NodeGraphEditor::recordSnapshot()
+{
+    const auto bytes = QJsonDocument(m_model.document()).toJson(QJsonDocument::Compact).size();
+    m_history.append(Snapshot{m_model, {}, {}, bytes});
+    qsizetype remaining = 16 * 1024 * 1024 - bytes;
+    qsizetype first = m_history.size() - 1;
+    while (first > 0 && m_history.size() - first < 31 && m_history.at(first - 1).bytes <= remaining) {
+        remaining -= m_history.at(--first).bytes;
+    }
+    m_history.remove(0, first);
+    m_index = m_history.size() - 1;
+    m_undo->setEnabled(m_index > 0);
+    m_redo->setEnabled(false);
+}
+
+void NodeGraphEditor::restoreSnapshot(qsizetype index)
+{
+    if (index < 0 || index >= m_history.size() || m_scene->mouseGrabberItem()) { return; }
+    m_index = index;
+    const auto state = m_history.at(index);
+    m_model = state.model;
+    rebuildScene();
+    m_updating = true;
+    for (const auto &id : state.nodes) {
+        if (auto *item = m_nodeItems.value(id)) { item->setSelected(true); }
+    }
+    for (auto *item : std::as_const(m_edgeItems)) {
+        item->setSelected(state.edges.contains(static_cast<GraphEdgeItem *>(item)->edgeId()));
+    }
+    m_updating = false;
+    showSelection();
+    m_undo->setEnabled(index > 0);
+    m_redo->setEnabled(index + 1 < m_history.size());
+    emit documentChanged(m_model.document());
+}
+
 void NodeGraphEditor::notifyChanged()
 {
-    if (!m_updating) {
-        emit documentChanged(m_model.document());
-    }
+    if (m_updating || m_model.document() == m_history.at(m_index).model.document()) { return; }
+    m_history.resize(m_index + 1);
+    recordSnapshot();
+    rememberSelection();
+    emit documentChanged(m_model.document());
 }
