@@ -1794,7 +1794,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 ### 23.2 Add parity without duplicated semantics
 
-**Implementation / acceptance:** Async facade shares conversion/path/validation and metadata, no hidden blocking call, context manager closes owned client.
+**Implementation / acceptance:** Async facade shares conversion/path/validation and metadata, no hidden blocking call, context manager closes owned client. **Verification evidence:** On Linux CPython 3.12.14, HTTPX 0.28.1 MockTransport, the async import failed at 2a9fe68782fc7eb379290aab17de1cd9a5e0cd95. After adding AsyncYoungLionForgeClient in integrations/younglion.py, `python -m pytest -q tests/test_ddm_conversion.py` passed 30 cases including CRUD, error, metadata and cancellation parity. A separate YoungLion 0.1.2 async create echo passed. Live server and hosted CI pending for #138.
 
 ### 23.3 Qualify extras dependency boundaries
 

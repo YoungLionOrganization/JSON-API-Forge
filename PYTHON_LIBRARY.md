@@ -133,6 +133,16 @@ with YoungLionForgeClient.connect("https://forge.example.com", api_key="...") as
     print(result.data.to_dict())
 ```
 
+Both YoungLion clients support `create_item`, `list_items`, `get_item`, `update_item`, `delete_item` and `call_operation`. Updates default to PATCH. Pass `replace=True` for PUT. The context manager closes the underlying client, including a client supplied to the constructor. The asynchronous facade awaits network I/O and propagates cancellation. Local DDM conversion and custom `to_dict()` implementations run inline.
+
+```python
+from json_api_forge.integrations import AsyncYoungLionForgeClient
+
+async with AsyncYoungLionForgeClient.connect("https://forge.example.com") as forge:
+    result = await forge.list_items("accounts", "profiles", params={"limit": 10})
+    profiles = result.to_json_value()
+```
+
 ## Release artifacts
 
 The GitHub Action performs:

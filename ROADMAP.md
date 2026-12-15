@@ -304,7 +304,7 @@ Dependencies: 1–6→7; 7→14/15; 5/6→9–11; 12→13→14→15; 3/4/6/7→1
 
 - [ ] 23.0 YoungLion integration and optional ecosystem — [Architecture L1783–L1789](ARCHITECTURE.md#L1783-L1789)
   - [ ] 23.1 Preserve YoungLion facade contract — [Architecture L1791–L1793](ARCHITECTURE.md#L1791-L1793)
-  - [ ] 23.2 Add parity without duplicated semantics — [Architecture L1795–L1797](ARCHITECTURE.md#L1795-L1797)
+  - [x] 23.2 Add parity without duplicated semantics — [Architecture L1795–L1797](ARCHITECTURE.md#L1795-L1797)
   - [ ] 23.3 Qualify extras dependency boundaries — [Architecture L1799–L1801](ARCHITECTURE.md#L1799-L1801)
   - [ ] 23.4 Define future integration contract — [Architecture L1803–L1805](ARCHITECTURE.md#L1803-L1805)
   - [ ] 23.5 Keep examples secret-safe — [Architecture L1807–L1809](ARCHITECTURE.md#L1807-L1809)
