@@ -976,6 +976,8 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Closed/open/half-open with monotonic recovery, atomic failure counters, bounded half-open probes and all-open policy.
 
+**Verification evidence:** See 13.7 for the revision, deterministic concurrency fixtures, commands and limits.
+
 ### 13.4 Classify breaker outcomes
 
 **Implementation / acceptance:** Transport/transient dependency errors vs auth/validation/application failures; only eligible failures degrade endpoint state.
@@ -983,6 +985,8 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 ### 13.5 Qualify concurrency safety
 
 **Implementation / acceptance:** Sync locking and async ownership prevent admission race, no blocking lock across I/O; deterministic clock/race fixture.
+
+**Verification evidence:** See 13.7 for the revision, deterministic concurrency fixtures, commands and limits.
 
 ### 13.6 Expose read-only observability
 
@@ -1007,6 +1011,8 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-libr
 - Add focused regression tests and pass SDK CI; keep the PR independently reviewable.
 
 Static review: confirm behavior before implementation. Priority is an engineering impact estimate, not CVSS.
+
+**Verification evidence:** Local 13.3, 13.5 and 13.7 on Linux x86_64 at 912645b403b6b9963030b2d78234992f5692743b plus enterprise.py. All three tests/test_cluster_recovery.py tests failed before implementation. At simulated recovery, one blocked probe excluded 12 competing calls in both modes. Failed sync recovery restarted cooldown, async cancellation released admission, and a stale success could not close a newer open circuit. Locks protect state only. `python -m pytest -q tests` passed 460, skipped 4 on each CPython 3.10–3.14. On 3.13.5 `pytest -q --cov=json_api_forge --cov-report=json` reached 94.00%, critical gates passed. Admission is per cluster, excludes explicit health checks and permits client retries inside one probe. Hosted CI pending.
 
 ### 13.8 Correct weighted rendezvous distribution
 

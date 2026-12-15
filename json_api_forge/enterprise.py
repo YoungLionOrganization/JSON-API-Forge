@@ -7,7 +7,7 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from itertools import islice
 from typing import Any, Generic, TypeGuard, TypeVar
@@ -64,6 +64,42 @@ class CircuitBreakerPolicy:
 class _EndpointState:
     failures: int = 0
     opened_at: float | None = None
+    generation: int = 0
+    probing: bool = False
+    lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    def _ready(self, policy: CircuitBreakerPolicy) -> bool:
+        return self.opened_at is None or (not self.probing and time.monotonic() - self.opened_at >= policy.recovery_seconds)
+
+    def available(self, policy: CircuitBreakerPolicy) -> bool:
+        with self.lock:
+            return self._ready(policy)
+
+    def admit(self, policy: CircuitBreakerPolicy) -> int | None:
+        # Routing is only a snapshot. Claim the probe immediately before I/O.
+        with self.lock:
+            if not self._ready(policy):
+                return None
+            self.probing = self.opened_at is not None
+            return self.generation
+
+    def finish(self, generation: int, policy: CircuitBreakerPolicy, *, success: bool | None) -> None:
+        with self.lock:
+            if generation != self.generation:
+                return
+            self.probing = False
+            if success is None:
+                return
+            if success:
+                self.failures = 0
+                if self.opened_at is not None:
+                    self.opened_at = None
+                    self.generation += 1
+            else:
+                self.failures += 1
+                if self.failures >= policy.failure_threshold:
+                    self.opened_at = time.monotonic()
+                    self.generation += 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,21 +229,11 @@ class ForgeCluster:
             _close_sync_clients(self._clients.values())
             raise
 
-    def _available(self) -> list[ForgeEndpoint]:
-        now = time.monotonic()
-        result = []
-        for endpoint in self.endpoints:
-            state = self._states[endpoint.name]
-            if state.opened_at is None or now - state.opened_at >= self.circuit_breaker.recovery_seconds:
-                result.append(endpoint)
-        return result
-
     def _ordered(self, routing_key: str | None) -> list[ForgeEndpoint]:
+        candidates = [endpoint for endpoint in self.endpoints if self._states[endpoint.name].available(self.circuit_breaker)]
+        if not candidates:
+            return []
         with self._lock:
-            candidates = self._available()
-            if not candidates:
-                oldest = min(self.endpoints, key=lambda endpoint: self._states[endpoint.name].opened_at or 0)
-                candidates = [oldest]
             offset = self._cursor % len(candidates)
             self._cursor += 1
         if self.strategy == RoutingStrategy.RENDEZVOUS and routing_key is not None:
@@ -219,19 +245,6 @@ class ForgeCluster:
             return sorted(candidates, key=score, reverse=True)
         return candidates[offset:] + candidates[:offset]
 
-    def _success(self, endpoint: ForgeEndpoint) -> None:
-        with self._lock:
-            state = self._states[endpoint.name]
-            state.failures = 0
-            state.opened_at = None
-
-    def _failure(self, endpoint: ForgeEndpoint) -> None:
-        with self._lock:
-            state = self._states[endpoint.name]
-            state.failures += 1
-            if state.failures >= self.circuit_breaker.failure_threshold:
-                state.opened_at = time.monotonic()
-
     def request(self, method: str, path: str, *, routing_key: str | None = None, **kwargs: Any) -> ForgeResponse[Any]:
         options = dict(kwargs)
         if options.get("request_id") is None:
@@ -242,21 +255,27 @@ class ForgeCluster:
         failures: list[ClusterAttempt] = []
         for endpoint in self._ordered(routing_key):
             budget.deadline.remaining()
-            if not budget.reserve():
+            if budget.attempts == 0:
                 raise _unavailable(failures, True)
+            state = self._states[endpoint.name]
+            generation = state.admit(self.circuit_breaker)
+            if generation is None:
+                continue
+            budget.reserve()
             try:
                 response = self._clients[endpoint.name].request(method, path, **options)
-            except Exception as exc:
-                if not _retryable(exc):
+            except BaseException as exc:
+                if not isinstance(exc, Exception) or not _retryable(exc):
+                    state.finish(generation, self.circuit_breaker, success=None)
                     raise
-                self._failure(endpoint)
+                state.finish(generation, self.circuit_breaker, success=False)
                 if not _failover_permitted(method, options):
                     raise
                 budget.deadline.last_error = exc
                 budget.deadline.remaining()
                 failures.append(_summary(self._indices[endpoint.name], exc))
                 continue
-            self._success(endpoint)
+            state.finish(generation, self.circuit_breaker, success=True)
             return response
         raise _unavailable(failures, False)
 
@@ -426,15 +445,9 @@ class AsyncForgeCluster:
             raise
 
     async def _ordered(self, routing_key: str | None) -> list[ForgeEndpoint]:
-        now = time.monotonic()
-        candidates = [
-            endpoint
-            for endpoint in self.endpoints
-            if self._states[endpoint.name].opened_at is None
-            or now - (self._states[endpoint.name].opened_at or 0) >= self.circuit_breaker.recovery_seconds
-        ]
+        candidates = [endpoint for endpoint in self.endpoints if self._states[endpoint.name].available(self.circuit_breaker)]
         if not candidates:
-            candidates = [min(self.endpoints, key=lambda endpoint: self._states[endpoint.name].opened_at or 0)]
+            return []
         if self.strategy == RoutingStrategy.RENDEZVOUS and routing_key is not None:
             return sorted(
                 candidates,
@@ -449,15 +462,6 @@ class AsyncForgeCluster:
             self._cursor += 1
         return candidates[offset:] + candidates[:offset]
 
-    def _success(self, endpoint: ForgeEndpoint) -> None:
-        self._states[endpoint.name] = _EndpointState()
-
-    def _failure(self, endpoint: ForgeEndpoint) -> None:
-        state = self._states[endpoint.name]
-        state.failures += 1
-        if state.failures >= self.circuit_breaker.failure_threshold:
-            state.opened_at = time.monotonic()
-
     async def request(self, method: str, path: str, *, routing_key: str | None = None, **kwargs: Any) -> ForgeResponse[Any]:
         options = dict(kwargs)
         if options.get("request_id") is None:
@@ -468,21 +472,27 @@ class AsyncForgeCluster:
         failures: list[ClusterAttempt] = []
         for endpoint in await self._ordered(routing_key):
             budget.deadline.remaining()
-            if not budget.reserve():
+            if budget.attempts == 0:
                 raise _unavailable(failures, True)
+            state = self._states[endpoint.name]
+            generation = state.admit(self.circuit_breaker)
+            if generation is None:
+                continue
+            budget.reserve()
             try:
                 response = await self._clients[endpoint.name].request(method, path, **options)
-            except Exception as exc:
-                if not _retryable(exc):
+            except BaseException as exc:
+                if not isinstance(exc, Exception) or not _retryable(exc):
+                    state.finish(generation, self.circuit_breaker, success=None)
                     raise
-                self._failure(endpoint)
+                state.finish(generation, self.circuit_breaker, success=False)
                 if not _failover_permitted(method, options):
                     raise
                 budget.deadline.last_error = exc
                 budget.deadline.remaining()
                 failures.append(_summary(self._indices[endpoint.name], exc))
                 continue
-            self._success(endpoint)
+            state.finish(generation, self.circuit_breaker, success=True)
             return response
         raise _unavailable(failures, False)
 
