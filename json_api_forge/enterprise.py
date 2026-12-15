@@ -17,7 +17,7 @@ import httpx
 from ._deadline import ClusterBudget, validate_timeout
 from ._io import wait_owned
 from .client import AsyncForgeClient, ForgeClient, _route, _segment, _transient_transport_error
-from .errors import ClusterAttempt, ForgeClusterUnavailable, ForgeHTTPError, ForgeTransportError
+from .errors import ClusterAttempt, ForgeClusterUnavailable, ForgeDuplicateJSONMemberError, ForgeHTTPError, ForgeTransportError
 from .models import ForgeResponse
 from .options import SAFE_READ_METHODS
 
@@ -116,7 +116,9 @@ class BulkResult(Generic[T]):
 def _retryable(error: Exception) -> TypeGuard[ForgeHTTPError | ForgeTransportError]:
     if isinstance(error, ForgeTransportError):
         return _transient_transport_error(error.__cause__)
-    return isinstance(error, ForgeHTTPError) and error.status_code >= 500
+    return (
+        isinstance(error, ForgeHTTPError) and not isinstance(error, ForgeDuplicateJSONMemberError) and error.status_code in (502, 503, 504)
+    )
 
 
 def _summary(index: int, error: ForgeHTTPError | ForgeTransportError) -> ClusterAttempt:

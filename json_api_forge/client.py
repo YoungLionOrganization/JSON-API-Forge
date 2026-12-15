@@ -485,6 +485,7 @@ class ForgeClient:
                     policy is None
                     or files is not None
                     or attempt >= policy.max_attempts
+                    or isinstance(exc, ForgeDuplicateJSONMemberError)
                     or exc.status_code not in policy.retry_statuses
                     or not policy.permits(
                         normalized_method, idempotency_key=idempotency_key, retry_idempotent_operation=retry_idempotent_operation
@@ -757,6 +758,7 @@ class AsyncForgeClient:
                     policy is None
                     or files is not None
                     or attempt >= policy.max_attempts
+                    or isinstance(exc, ForgeDuplicateJSONMemberError)
                     or exc.status_code not in policy.retry_statuses
                     or not policy.permits(
                         normalized_method, idempotency_key=idempotency_key, retry_idempotent_operation=retry_idempotent_operation

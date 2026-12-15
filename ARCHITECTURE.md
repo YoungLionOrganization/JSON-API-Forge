@@ -982,6 +982,8 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Transport/transient dependency errors vs auth/validation/application failures; only eligible failures degrade endpoint state.
 
+**Verification evidence:** See 14.3 for shared HTTP classification, commands and scope.
+
 ### 13.5 Qualify concurrency safety
 
 **Implementation / acceptance:** Sync locking and async ownership prevent admission race, no blocking lock across I/O; deterministic clock/race fixture.
@@ -1077,6 +1079,8 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 ### 14.3 Define safe failover error classes
 
 **Implementation / acceptance:** Only documented transient failures and allowed operation replay; permanent TLS/auth/validation/protocol errors not indiscriminately retried.
+
+**Verification evidence:** 13.4 and 14.3 on Linux x86_64 at 7267cd02cd9cbc89ed39444f290c470d69e6dbb1 plus client.py and enterprise.py. In tests/test_cluster_classification.py 12 of 20 initial negative cases failed before correction. All 26 now pass including sync/async positive controls for HTTP 502, 503 and 504. Duplicate JSON on 503 stops same-host retry and failover. Other HTTP errors do not trip circuits. See 7.4 and 14.1 for existing transport and replay gates. `python -m pytest -q tests` passed 486, skipped 4 per CPython 3.10–3.14. On 3.13.5 `pytest -q --cov=json_api_forge --cov-report=json` reached 94.00%, critical gates passed. Explicit per-client status policies remain independent. Mock transport only, hosted CI pending.
 
 ### 14.4 Preserve request and routing identity
 
