@@ -512,6 +512,8 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-libr
 
 Static review: confirm behavior before implementation. Priority is an engineering impact estimate, not CVSS.
 
+**Verification evidence:** Partial for 7.2 and 7.9 at 560ec23e92ca9e7b5d13524e34401aaca471c48c plus client.py, options.py and _deadline.py. Linux x86_64, HTTPX 0.29.0. `pytest -q tests/test_request_deadline.py` initially failed 14 cases, then passed all on Python 3.10–3.14. A simulated five-second budget clipped phase timeouts to four and 2.5 seconds, retained the final HTTP or transport diagnostic and denied a third attempt. Slow sync and blocked async streams closed. CPython 3.13 coverage run passed 432, skipped 4. Blocking sync calls and cleanup can outlast the deadline. Hosted CI pending.
+
 ### 7.10 Distinguish permanent transport failures from retryable ones
 
 **Implementation / acceptance:** Classify HTTPX failure causes conservatively; never weaken certificate validation.

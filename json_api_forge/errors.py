@@ -38,6 +38,10 @@ class ForgeTransportError(ForgeError):
     """The server could not be reached or timed out."""
 
 
+class ForgeDeadlineExceeded(ForgeTransportError):
+    """The total request budget expired or could not accommodate another attempt."""
+
+
 class ForgeResponseTooLarge(ForgeError):
     """A response exceeded the configured safety limit."""
 

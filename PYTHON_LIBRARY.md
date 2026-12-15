@@ -37,7 +37,9 @@ With `RetryPolicy`, only GET, HEAD and OPTIONS retry by default. Clusters fail o
 
 Use integer attempt numbers from 1 to 10, numeric delays from 0 to 60 seconds, a multiplier from 1 to 10 and a jitter ratio from 0 to 1. Booleans and nonfinite values are rejected. The policy takes an immutable snapshot of configured HTTP error statuses (400–599).
 
-For retryable statuses, `Retry-After` accepts seconds or an HTTP date. Past dates give zero delay, future dates and numeric delays are capped by `max_backoff_seconds`, and malformed values fall back to exponential backoff with configured jitter. The optional `RetryPolicy(utc_clock=...)` callable must return a timezone-aware datetime. The default uses UTC. This cap applies per wait, not across the entire request.
+For retryable statuses, `Retry-After` accepts seconds or an HTTP date. Past dates give zero delay, future dates and numeric delays are capped by `max_backoff_seconds`, and malformed values fall back to exponential backoff with configured jitter. The optional `RetryPolicy(utc_clock=...)` callable must return a timezone-aware datetime. The default uses UTC. This cap applies per wait.
+
+Set `RetryPolicy(total_timeout=5.0)` to share five monotonic seconds across attempts and backoff. The default is no total limit. HTTPX phase timeouts shrink to the remaining budget. If the next wait would consume that budget, `ForgeDeadlineExceeded` chains the last failure and skips the wait. Async transport waits are cancelled at expiry and cleanup is drained. Sync streams check elapsed time between reads. Blocking transport calls, synchronous processing and cleanup can finish late. A timed-out mutation may have committed. Reconcile before resubmitting.
 
 Eligible requests can retry HTTPX timeouts (including pool waits), connection, read and write failures. A chained SSL error, a protocol or proxy error, a decoding error or an unclassified transport failure stops the request without retry or cluster failover. Custom transports should preserve the underlying exception chain. These rules apply to transport errors independently of the HTTP status policy.
 

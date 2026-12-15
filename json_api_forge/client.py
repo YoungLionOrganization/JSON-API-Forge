@@ -17,8 +17,16 @@ from urllib.parse import quote, unquote, urlsplit
 
 import httpx
 
+from ._deadline import Deadline
 from ._io import run_io, wait_owned
-from .errors import ForgeDuplicateJSONMemberError, ForgeHTTPError, ForgeResponseTooLarge, ForgeTransportError, safe_error_text
+from .errors import (
+    ForgeDeadlineExceeded,
+    ForgeDuplicateJSONMemberError,
+    ForgeHTTPError,
+    ForgeResponseTooLarge,
+    ForgeTransportError,
+    safe_error_text,
+)
 from .models import ForgeResponse, JsonObject, RequestAttempt
 from .options import RetryPolicy
 from .pagination import Pagination, batch_payload
@@ -270,7 +278,8 @@ def _require_identity_encoding(response: httpx.Response) -> None:
         )
 
 
-def _bounded_content(response: httpx.Response, max_response_bytes: int) -> bytes:
+def _bounded_content(response: httpx.Response, max_response_bytes: int, deadline: Deadline) -> bytes:
+    deadline.remaining()
     _require_identity_encoding(response)
     raw_length = response.headers.get("Content-Length")
     if raw_length:
@@ -282,6 +291,7 @@ def _bounded_content(response: httpx.Response, max_response_bytes: int) -> bytes
     chunks = bytearray()
     total = 0
     for chunk in response.iter_bytes():
+        deadline.remaining()
         total += len(chunk)
         if total > max_response_bytes:
             raise ForgeResponseTooLarge(f"Response exceeds max_response_bytes={max_response_bytes}")
@@ -289,7 +299,8 @@ def _bounded_content(response: httpx.Response, max_response_bytes: int) -> bytes
     return bytes(chunks)
 
 
-async def _bounded_content_async(response: httpx.Response, max_response_bytes: int) -> bytes:
+async def _bounded_content_async(response: httpx.Response, max_response_bytes: int, deadline: Deadline) -> bytes:
+    deadline.remaining()
     _require_identity_encoding(response)
     raw_length = response.headers.get("Content-Length")
     if raw_length:
@@ -301,6 +312,7 @@ async def _bounded_content_async(response: httpx.Response, max_response_bytes: i
     chunks = bytearray()
     total = 0
     async for chunk in response.aiter_bytes():
+        deadline.remaining()
         total += len(chunk)
         if total > max_response_bytes:
             raise ForgeResponseTooLarge(f"Response exceeds max_response_bytes={max_response_bytes}")
@@ -382,6 +394,7 @@ class ForgeClient:
             raise ValueError("max_response_bytes must be at least 1024")
         self.api_key = api_key
         self.max_response_bytes = int(max_response_bytes)
+        self._timeout = timeout
         self.retry_policy = retry_policy
         self.observer = observer
         self._client = httpx.Client(
@@ -407,6 +420,7 @@ class ForgeClient:
         expect_json: bool = True,
         max_response_bytes: int | None = None,
     ) -> ForgeResponse[Any]:
+        deadline = Deadline(self.retry_policy.total_timeout if self.retry_policy else None)
         normalized_method = method.upper()
         if not _HEADER_NAME.fullmatch(normalized_method):
             raise ValueError("method must be an HTTP token")
@@ -426,22 +440,26 @@ class ForgeClient:
         while True:
             attempt += 1
             started = time.monotonic()
+            remaining = deadline.remaining()
+            timeout = self._timeout if remaining is None else min(self._timeout, remaining)
             try:
                 self._client.cookies.clear()
                 try:
                     with self._client.stream(
                         normalized_method,
                         normalized_path,
+                        timeout=timeout,
                         json=json_body,
                         files=files,
                         params=params,
                         headers=_headers(self.api_key, effective_request_id, idempotency_key, headers),
                     ) as response:
-                        content = _bounded_content(response, response_limit)
+                        content = _bounded_content(response, response_limit, deadline)
                 finally:
                     self._client.cookies.clear()
                 result = _decode_response(response, content, expect_json=expect_json)
-            except ForgeResponseTooLarge as exc:
+                deadline.remaining()
+            except (ForgeResponseTooLarge, ForgeDeadlineExceeded) as exc:
                 _notify(
                     self.observer,
                     RequestAttempt(normalized_method, observed_path, attempt, time.monotonic() - started, None, None, str(exc)),
@@ -471,7 +489,7 @@ class ForgeClient:
                     )
                 ):
                     raise
-                time.sleep(policy.delay(attempt, retry_after=exc.retry_after))
+                time.sleep(deadline.before_sleep(policy.delay(attempt, retry_after=exc.retry_after), exc))
                 continue
             except httpx.HTTPError as exc:
                 wrapped = ForgeTransportError(safe_error_text(exc))
@@ -490,7 +508,7 @@ class ForgeClient:
                     )
                 ):
                     raise wrapped from exc
-                time.sleep(policy.delay(attempt))
+                time.sleep(deadline.before_sleep(policy.delay(attempt), wrapped))
                 continue
             _notify(
                 self.observer,
@@ -611,6 +629,7 @@ class AsyncForgeClient:
             raise ValueError("max_response_bytes must be at least 1024")
         self.api_key = api_key
         self.max_response_bytes = int(max_response_bytes)
+        self._timeout = timeout
         self.retry_policy = retry_policy
         self.observer = observer
         self._client = httpx.AsyncClient(
@@ -636,6 +655,7 @@ class AsyncForgeClient:
         expect_json: bool = True,
         max_response_bytes: int | None = None,
     ) -> ForgeResponse[Any]:
+        deadline = Deadline(self.retry_policy.total_timeout if self.retry_policy else None)
         normalized_method = method.upper()
         if not _HEADER_NAME.fullmatch(normalized_method):
             raise ValueError("method must be an HTTP token")
@@ -651,27 +671,41 @@ class AsyncForgeClient:
         if retry_idempotent_operation:
             params = deepcopy(params)
             headers = dict(headers) if headers is not None else None
+
+        async def send(timeout: float) -> tuple[httpx.Response, bytes]:
+            async with _stream_async(
+                self._client,
+                normalized_method,
+                normalized_path,
+                timeout=timeout,
+                json=json_body,
+                files=files,
+                params=params,
+                headers=_headers(self.api_key, effective_request_id, idempotency_key, headers),
+            ) as response:
+                return response, await _bounded_content_async(response, response_limit, deadline)
+
         attempt = 0
         while True:
             attempt += 1
             started = time.monotonic()
+            remaining = deadline.remaining()
+            timeout = self._timeout if remaining is None else min(self._timeout, remaining)
             try:
                 self._client.cookies.clear()
                 try:
-                    async with _stream_async(
-                        self._client,
-                        normalized_method,
-                        normalized_path,
-                        json=json_body,
-                        files=files,
-                        params=params,
-                        headers=_headers(self.api_key, effective_request_id, idempotency_key, headers),
-                    ) as response:
-                        content = await _bounded_content_async(response, response_limit)
+                    if remaining is None:
+                        response, content = await send(timeout)
+                    else:
+                        try:
+                            response, content = await asyncio.wait_for(send(timeout), remaining)
+                        except asyncio.TimeoutError as exc:
+                            raise ForgeDeadlineExceeded("Request deadline expired during transport") from (deadline.last_error or exc)
                 finally:
                     self._client.cookies.clear()
                 result = _decode_response(response, content, expect_json=expect_json)
-            except ForgeResponseTooLarge as exc:
+                deadline.remaining()
+            except (ForgeResponseTooLarge, ForgeDeadlineExceeded) as exc:
                 _notify(
                     self.observer,
                     RequestAttempt(normalized_method, observed_path, attempt, time.monotonic() - started, None, None, str(exc)),
@@ -701,7 +735,7 @@ class AsyncForgeClient:
                     )
                 ):
                     raise
-                await asyncio.sleep(policy.delay(attempt, retry_after=exc.retry_after))
+                await asyncio.sleep(deadline.before_sleep(policy.delay(attempt, retry_after=exc.retry_after), exc))
                 continue
             except httpx.HTTPError as exc:
                 wrapped = ForgeTransportError(safe_error_text(exc))
@@ -720,7 +754,7 @@ class AsyncForgeClient:
                     )
                 ):
                     raise wrapped from exc
-                await asyncio.sleep(policy.delay(attempt))
+                await asyncio.sleep(deadline.before_sleep(policy.delay(attempt), wrapped))
                 continue
             _notify(
                 self.observer,

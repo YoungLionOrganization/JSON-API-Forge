@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
+from ._deadline import validate_timeout
+
 SAFE_READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
@@ -25,9 +27,11 @@ class RetryPolicy:
     jitter_ratio: float = 0.15
     retry_statuses: frozenset[int] = field(default_factory=lambda: frozenset({408, 425, 429, 502, 503, 504}))
 
+    total_timeout: float | None = field(default=None, kw_only=True)
     utc_clock: Callable[[], datetime] = field(default=_utc_now, kw_only=True, repr=False, compare=False)
 
     def __post_init__(self) -> None:
+        validate_timeout(self.total_timeout)
         if type(self.max_attempts) is not int or not 1 <= self.max_attempts <= 10:
             raise ValueError("max_attempts must be between 1 and 10")
         if not callable(self.utc_clock):
