@@ -386,3 +386,120 @@ def test_long_streams_bound_retired_generations(tmp_path, monkeypatch):
                 await live.close()
 
     asyncio.run(run())
+
+
+def test_reload_retries_transient_project_outage_without_file_change(tmp_path, monkeypatch):
+    from framework import reload, runtime
+
+    root = configure(tmp_path, monkeypatch)
+    write_app(root, "Alpha", "alpha", 1)
+    clock = [100.0]
+    monkeypatch.setattr(reload, "monotonic", lambda: clock[0], raising=False)
+
+    async def run():
+        live = ReloadingForge(root)
+        await live.start()
+        original = live.state.runtimes["alpha"]
+        build = runtime.build_registry
+        attempts = []
+
+        async def recovering(cfg):
+            attempts.append(cfg.slug)
+            if len(attempts) == 1:
+                raise RuntimeError("reflection") from ConnectionRefusedError()
+            return await build(cfg)
+
+        monkeypatch.setattr(runtime, "build_registry", recovering)
+        try:
+            write_app(root, "Alpha", "alpha", 2)
+            await live.reload_now()
+            assert live.state.runtimes["alpha"] is original and original.available
+            assert not await live.reload_now()
+            assert attempts == ["alpha"]
+            clock[0] += 1
+            assert await live.reload_now()
+            assert attempts == ["alpha", "alpha"]
+            assert live.last_attempt == 101.0
+            assert live.last_error is None
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=live), base_url="http://testserver") as client:
+                assert (await client.get("/api/alpha/v1/info")).json() == {"value": 2}
+            clock[0] += 20
+            assert not await live.reload_now()
+        finally:
+            await live.close()
+
+    asyncio.run(run())
+
+
+def test_reload_caps_dependency_retries_and_resets_for_new_signature(tmp_path, monkeypatch):
+    from framework import reload
+
+    root = configure(tmp_path, monkeypatch)
+    write_app(root, "Alpha", "alpha", 1)
+    clock = [0.0]
+    monkeypatch.setattr(reload, "monotonic", lambda: clock[0], raising=False)
+
+    async def run():
+        live = ReloadingForge(root)
+        await live.start()
+        calls = []
+        error = TimeoutError
+
+        def fail(*args):
+            calls.append(clock[0])
+            raise error()
+
+        monkeypatch.setattr(live, "_build", fail)
+        try:
+            write_app(root, "Alpha", "alpha", 2)
+            for now in (0, 0.5, 1, 2, 3, 6, 7, 100):
+                clock[0] = now
+                assert not await live.reload_now()
+            assert calls == [0, 1, 3, 7]
+            assert live.last_error == "TimeoutError"
+            error = ValueError
+            write_app(root, "Alpha", "alpha", 333)
+            assert not await live.reload_now()
+            clock[0] += 100
+            assert not await live.reload_now()
+            assert calls == [0, 1, 3, 7, 100]
+            assert live.last_error == "ValueError"
+        finally:
+            await live.close()
+
+    asyncio.run(run())
+
+
+async def test_background_watcher_recovers_without_another_edit(tmp_path, monkeypatch):
+    from framework import runtime
+
+    root = configure(tmp_path, monkeypatch)
+    monkeypatch.setattr(settings, "apps_auto_reload", True)
+    monkeypatch.setattr(settings, "apps_reload_interval_seconds", 0.1)
+    monkeypatch.setattr(settings, "apps_reload_debounce_seconds", 0.1)
+    write_app(root, "Alpha", "alpha", 1)
+    live = ReloadingForge(root)
+    await live.start()
+    original = live.state.runtimes["alpha"]
+    build = runtime.build_registry
+    attempts = []
+
+    async def recovering(cfg):
+        attempts.append(cfg.slug)
+        if len(attempts) == 1:
+            raise ConnectionRefusedError()
+        return await build(cfg)
+
+    async def recovered():
+        while live.state.runtimes["alpha"] is original:
+            assert original.available
+            await asyncio.sleep(0.025)
+
+    try:
+        monkeypatch.setattr(runtime, "build_registry", recovering)
+        write_app(root, "Alpha", "alpha", 2)
+        await asyncio.wait_for(recovered(), 6)
+        assert live.state.runtimes["alpha"].available
+        assert attempts == ["alpha", "alpha"]
+    finally:
+        await live.close()

@@ -11,12 +11,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from time import monotonic
 from typing import Any
 
 from .config import ForgeConfig, load_config_resilient
+from .runtime import retryable_startup_error
 from .settings import settings
 
 log = logging.getLogger("json_api_forge.reload")
@@ -81,6 +82,9 @@ class ReloadingForge:
         self._watcher: asyncio.Task | None = None
         self.last_error: str | None = None
         self.generation = 0
+        self.last_attempt: float | None = None
+        self._retry_at: float | None = None
+        self._retries = 0
 
     @property
     def state(self):
@@ -114,6 +118,19 @@ class ReloadingForge:
             await task
         self._retired.clear()
 
+    def _due(self, signature):
+        return signature != self._observed or (self._retry_at is not None and monotonic() >= self._retry_at)
+
+    def _record_attempt(self, signature, error: str | None, retryable: bool):
+        self._observed = signature
+        self.last_error = error
+        self._retry_at = None
+        if retryable and self._retries < 3:
+            delay = 2**self._retries
+            self._retries += 1
+            self._retry_at = monotonic() + delay
+            log.warning("Reload retry=%d delay_seconds=%d error_type=%s", self._retries, delay, error)
+
     async def reload_now(self) -> bool:
         """Apply a stable change; useful for explicit maintenance and regression tests."""
         async with self._lock:
@@ -133,8 +150,11 @@ class ReloadingForge:
             signature = None
             try:
                 signature = await asyncio.to_thread(configuration_signature, self.apps_dir)
-                if signature == self._observed:
+                if not self._due(signature):
                     return False
+                if signature != self._observed:
+                    self._retries = 0
+                self.last_attempt = monotonic()
                 config, issues = await asyncio.to_thread(load_config_resilient, self.apps_dir)
                 previous = {Path(project.project_dir).name: project for project in self.current.config.projects}
                 # Parsing errors and route ownership conflicts cannot silently
@@ -143,6 +163,7 @@ class ReloadingForge:
                 self._check_ownership(config)
                 candidate = self._build(config, issues)
                 await candidate.start()
+                transient = next((r.error_type for r in candidate.app.state.runtimes.values() if r.retryable_failure), None)
                 failed = self._failed_existing(candidate)
                 if failed:
                     await candidate.close()
@@ -165,8 +186,7 @@ class ReloadingForge:
                 old, self.current = self.current, candidate
                 candidate = None
                 self.generation += 1
-                self._observed = signature
-                self.last_error = None
+                self._record_attempt(signature, transient, transient is not None)
                 self._retired.append((old, asyncio.create_task(old.close(), name="forge-retired-generation")))
                 log.info(
                     "Applied app configuration generation=%d apps=%d retained_errors=%d", self.generation, len(config.projects), len(issues)
@@ -181,7 +201,7 @@ class ReloadingForge:
                     await candidate.close()
                 self.last_error = type(exc).__name__
                 if signature is not None:
-                    self._observed = signature  # retry only after another file change
+                    self._record_attempt(signature, self.last_error, retryable_startup_error(exc))
                 log.error("App reload rejected error_type=%s; previous generation remains active", self.last_error)
                 return False
 
@@ -206,14 +226,14 @@ class ReloadingForge:
 
     async def _watch(self):
         pending = self._observed
-        changed_at = time.monotonic()
+        changed_at = monotonic()
         while True:
             await asyncio.sleep(settings.apps_reload_interval_seconds)
             try:
                 signature = await asyncio.to_thread(configuration_signature, self.apps_dir)
                 if signature != pending:
-                    pending, changed_at = signature, time.monotonic()
-                elif signature != self._observed and time.monotonic() - changed_at >= settings.apps_reload_debounce_seconds:
+                    pending, changed_at = signature, monotonic()
+                elif self._due(signature) and monotonic() - changed_at >= settings.apps_reload_debounce_seconds:
                     await self.reload_now()
             except (OSError, ValueError) as exc:
                 if self.last_error != type(exc).__name__:

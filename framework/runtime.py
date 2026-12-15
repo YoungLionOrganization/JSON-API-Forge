@@ -5,6 +5,9 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any
 
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
+
 from .cache import build_cache
 from .config import ForgeConfig, ProjectConfig
 from .datasources import DataSourceManager
@@ -22,6 +25,17 @@ log = logging.getLogger("json_api_forge.runtime")
 _SERVICE_CLOSE_TIMEOUT = 10.0
 
 
+def retryable_startup_error(exc: BaseException) -> bool:
+    # Reflection wraps driver failures. Inspect explicit causes without retaining tracebacks.
+    for _ in range(8):
+        if isinstance(exc, (ConnectionError, TimeoutError, OperationalError, PoolTimeout)):
+            return True
+        if exc.__cause__ is None:
+            break
+        exc = exc.__cause__
+    return False
+
+
 @dataclass(slots=True)
 class ProjectRuntime:
     config: ProjectConfig
@@ -35,6 +49,7 @@ class ProjectRuntime:
     event_hub: EventHub | None = None
     available: bool = False
     error_type: str | None = None
+    retryable_failure: bool = False
     _leases: int = field(default=0, repr=False)
 
 
@@ -132,6 +147,7 @@ class RuntimeManager:
                 )
             except Exception as exc:
                 runtime.error_type = type(exc).__name__
+                runtime.retryable_failure = retryable_startup_error(exc)
                 await finish_io(self._close_runtime(runtime, suppress=True))
                 log.error("App unavailable project=%s error_type=%s; other apps remain active", runtime.config.slug, runtime.error_type)
         self._started = True

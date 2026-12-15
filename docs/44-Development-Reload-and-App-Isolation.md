@@ -31,6 +31,14 @@ no directory ordering decides which app receives another app's traffic. Reload
 rejects ownership conflicts that cannot safely retain the current identities.
 Duplicate generated routes and operation IDs are rejected before publication.
 
+After a connection failure, timeout or SQLAlchemy operational error during reload,
+the watcher retries the same file signature up to three times. It waits at least
+1, 2 and 4 seconds between attempts. Polling and busy generations can delay a retry.
+A new edit starts a fresh budget. Validation failures wait for another edit.
+With watching disabled, callers must invoke `reload_now()` after each delay.
+`ReloadingForge.last_attempt` exposes the monotonic start time of the last attempt
+and `last_error` records the transient exception type until recovery.
+
 ## Health and deployment
 
 `/health` is process liveness. `/ready` returns 503 when an app is unavailable,
