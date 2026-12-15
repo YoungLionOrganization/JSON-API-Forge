@@ -125,15 +125,23 @@ async def test_start_rollback_times_out_stalled_dispose_and_preserves_cancellati
     async def sql(cfg):
         return Registry()
 
+    cancellation = asyncio.CancelledError("startup")
+
     async def mongo(cfg):
-        raise asyncio.CancelledError("startup")
+        raise cancellation
 
     monkeypatch.setattr(runtime, "build_registry", sql)
     monkeypatch.setattr(runtime, "build_mongo_registry", mongo)
     monkeypatch.setattr(runtime, "_SERVICE_CLOSE_TIMEOUT", 0.01)
     manager = runtime.RuntimeManager(ForgeConfig(projects=[project("one")]))
-    with pytest.raises(asyncio.CancelledError, match="startup"):
-        await asyncio.wait_for(manager.start(), 1)
+
+    # Python 3.10 loses the cancellation message across a Task boundary.
+    async def check_start():
+        with pytest.raises(asyncio.CancelledError, match="startup") as raised:
+            await manager.start()
+        assert raised.value is cancellation
+
+    await asyncio.wait_for(check_start(), 1)
     assert closed == ["sql"]
     assert manager.runtimes["one"].registry is None
     await manager.close()
