@@ -42,7 +42,7 @@ Dependencies: 1→2→4; 5/6/11→7/9; 3 before mutation replay; 10/11/14/15 bef
 
 - [ ] 2.0 Runtime ownership and startup rollback — [Architecture L113–L119](ARCHITECTURE.md#L113-L119)
   - [ ] 2.1 Account for each allocated service — [Architecture L121–L123](ARCHITECTURE.md#L121-L123)
-  - [ ] 2.2 Rollback second-service failure — [Architecture L125–L127](ARCHITECTURE.md#L125-L127)
+  - [x] 2.2 Rollback second-service failure — [Architecture L125–L127](ARCHITECTURE.md#L125-L127)
   - [ ] 2.3 Separate process and project resources — [Architecture L129–L131](ARCHITECTURE.md#L129-L131)
   - [x] 2.4 Guard startup cancellation — [Architecture L133–L135](ARCHITECTURE.md#L133-L135)
   - [ ] 2.5 Define capability readiness — [Architecture L137–L139](ARCHITECTURE.md#L137-L139)

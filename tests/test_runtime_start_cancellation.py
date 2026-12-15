@@ -146,3 +146,33 @@ async def test_start_rollback_times_out_stalled_dispose_and_preserves_cancellati
     assert manager.runtimes["one"].registry is None
     await manager.close()
     assert closed == ["sql"]
+
+
+@pytest.mark.parametrize("cleanup_error", [OSError, asyncio.CancelledError])
+@pytest.mark.asyncio
+async def test_second_backend_failure_survives_cleanup_error(monkeypatch, cleanup_error):
+    disposed = []
+    failure = ConnectionError("second backend unavailable")
+
+    class Registry:
+        async def dispose(self):
+            disposed.append("sql")
+            raise cleanup_error("dispose failed")
+
+    async def sql(cfg):
+        return Registry()
+
+    async def mongo(cfg):
+        raise failure
+
+    monkeypatch.setattr(runtime, "build_registry", sql)
+    monkeypatch.setattr(runtime, "build_mongo_registry", mongo)
+    manager = runtime.RuntimeManager(ForgeConfig(projects=[project("one")]))
+    entry = manager.runtimes["one"]
+    with pytest.raises(ConnectionError) as raised:
+        await manager._start_runtime(entry)
+    assert raised.value is failure
+    assert not entry.available and entry.registry is None
+    assert disposed == ["sql"]
+    await manager.close()
+    assert disposed == ["sql"]

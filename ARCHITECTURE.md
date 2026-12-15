@@ -124,7 +124,7 @@ Static review; confirm reproduction before changing behavior. Impact is engineer
 
 ### 2.2 Rollback second-service failure
 
-**Implementation / acceptance:** Inject failure opening second dependency, preserve original error and close first service despite cancellation or cleanup error.
+**Implementation / acceptance:** Inject failure opening second dependency, preserve original error and close first service despite cancellation or cleanup error. **Verification evidence:** At 6ad05d7 with tests/test_runtime_start_cancellation.py on Linux Python 3.10.22, both test_second_backend_failure_survives_cleanup_error cases passed. framework/runtime.py preserved the original Mongo selection error and attempted SQL disposal exactly once despite OSError or driver cancellation. Failed disposal does not prove external resources were released.
 
 ### 2.3 Separate process and project resources
 
@@ -150,7 +150,7 @@ Static review; confirm reproduction before changing behavior. Impact is engineer
 
 **Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#67](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/67) — [Main][P2] Isolate project startup failure from cancellation cleanup. Issue priority [P2]; reproduce against current revision before implementation.
+**Reported issue:** [#67](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/67) — [Main][P2] Isolate project startup failure from cancellation cleanup. Issue priority [P2]; reproduce against current revision before implementation. **Verification evidence:** [CI 49630085090](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/49630085090) passed on 6ad05d7 after 0d4c075 and d76a3a2. The runtime and Mongo rollback tests cover synthetic startup cancellation. PR #204 remains separate.
 
 **Reported context / source:**
 
