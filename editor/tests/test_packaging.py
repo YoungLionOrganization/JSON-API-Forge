@@ -14,30 +14,36 @@ IFW = ROOT / 'editor/packaging/qtifw'
 
 
 class InstallerPackagingTests(unittest.TestCase):
-    def test_ifw_download_uses_one_https_fallback_for_http_failure(self):
+    def test_ifw_download_uses_bounded_https_fallbacks_for_http_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             curl = folder / 'curl'
             curl.write_text("""#!/bin/bash
 echo "$*" >> "$TRACE"
 case "$*" in *download.qt.io*) exit "$PRIMARY";; esac
-exit "$SECONDARY"
+case "$*" in *ftp.fau.de*) exit "$SECONDARY";; esac
+exit "$THIRD"
 """)
             curl.chmod(0o755)
             trace = folder / 'trace'
-            for primary, secondary, expected in [(0, 22, 0), (22, 0, 0), (22, 22, 22), (60, 0, 60)]:
-                with self.subTest(primary=primary, secondary=secondary):
+            for primary, secondary, third, expected, count in [
+                (0, 22, 22, 0, 1), (22, 0, 22, 0, 2), (22, 22, 0, 0, 3),
+                (22, 22, 22, 22, 3), (60, 0, 0, 60, 1), (22, 60, 0, 60, 2),
+            ]:
+                with self.subTest(primary=primary, secondary=secondary, third=third):
                     trace.write_text('')
                     env = dict(os.environ, PATH=tmp + os.pathsep + os.environ['PATH'],
-                               TRACE=str(trace), PRIMARY=str(primary), SECONDARY=str(secondary))
+                               TRACE=str(trace), PRIMARY=str(primary), SECONDARY=str(secondary), THIRD=str(third))
                     run = subprocess.run(['bash', str(IFW / 'download.sh'), 'package.run',
                                           str(folder / 'out')], env=env)
                     self.assertEqual(run.returncode, expected)
                     calls = trace.read_text().splitlines()
-                    self.assertEqual(len(calls), 2 if primary == 22 else 1)
+                    self.assertEqual(len(calls), count)
                     self.assertIn('https://download.qt.io/', calls[0])
                     if primary == 22:
                         self.assertIn('https://ftp.fau.de/qtproject/', calls[1])
+                    if count == 3:
+                        self.assertIn('https://mirrors.dotsrc.org/qtproject/', calls[2])
                     for call in calls:
                         self.assertIn('--proto =https --proto-redir =https', call)
                         self.assertTrue(call.endswith('/archive/qt-installer-framework/4.8.1/package.run'))
