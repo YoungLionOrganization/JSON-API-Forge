@@ -16,8 +16,8 @@ if [[ $(uname -m) == aarch64 ]]; then
   package="$compat_root/libtiff5.deb"
   curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --location --retry 3 \
     --output "$package" \
-    'https://ports.ubuntu.com/ubuntu-ports/pool/main/t/tiff/libtiff5_4.3.0-6ubuntu0.13_arm64.deb'
-  echo "41db53b54493c6be85f357adfae747ff5d30c443a633e2199dc6ffa4143a88b4  $package" | sha256sum -c - >&2
+    'https://ports.ubuntu.com/ubuntu-ports/pool/main/t/tiff/libtiff5_4.3.0-6ubuntu0.15_arm64.deb'
+  echo "46023b2b37b84ab22fddda14ec831531550772a9dc18d734f23ee5bfe1b767a2  $package" | sha256sum -c - >&2
   dpkg-deb -x "$package" "$compat_root"
   test -f "$compat_root/usr/lib/aarch64-linux-gnu/libtiff.so.5"
   package="$compat_root/libwebp6.deb"
