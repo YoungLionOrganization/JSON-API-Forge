@@ -538,7 +538,7 @@ This is a static-review finding; reproduce and confirm scope before changing beh
 
 ### 8.4 Verify Mongo lifecycle and cancellation
 
-**Implementation / acceptance:** Bound connect/pool/operation/shutdown; cleanup on partial startup and failed query, real integration fixture distinct from mock.
+**Implementation / acceptance:** Bound connect/pool/operation/shutdown; cleanup on partial startup and failed query, real integration fixture distinct from mock. **Verification evidence:** Partial at 0d4c075 plus framework/mongo.py, Linux Python 3.13. Three synthetic tests in tests/test_mongo_rollback.py failed before and passed after for selection failure, cancelled client close and caller cancellation. No live MongoDB evidence.
 
 ### 8.5 Document transaction and consistency limits
 

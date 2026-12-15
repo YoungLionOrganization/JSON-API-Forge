@@ -7,3 +7,5 @@ Tenant, owner and soft-delete fields are policy fields. They are injected/preser
 Owner actions can restrict list/read/update/delete to the authenticated subject with an optional explicit bypass permission. Tenant-bound resources require a principal tenant. IDs accept ObjectId-shaped strings or native string IDs.
 
 Use a real Mongo service integration test for connection/pool/CRUD behavior; unit mocks are not sufficient for release confidence.
+
+Registry startup tracks each client before database selection. On failure it waits for all allocated clients to close, including when the caller cancels during rollback. Independent async closes run concurrently with a cooperative ten-second timeout per client. A failed close is logged during rollback and does not replace the original selection failure.
