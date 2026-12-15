@@ -726,7 +726,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 ### 10.4 Detect malformed or repeated continuation
 
-**Implementation / acceptance:** Require expected list/object and valid cursor/offset/has_more metadata; fail typed with request ID, no infinite traversal.
+**Implementation / acceptance:** Require expected list/object and valid cursor/offset/has_more metadata; fail typed with request ID, no infinite traversal. **Verification evidence:** On Linux CPython 3.12.14, HTTPX 0.28.1 MockTransport, `python -m pytest -q tests/test_v052_pagination.py` passed 78 cases including malformed offset and cursor metadata, cycles, request IDs and short pages. See 10.8 for scope.
 
 ### 10.5 Define checkpoint semantics
 
@@ -764,7 +764,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Reported context / source:**
 
-Offset pagination advances based on returned item count without checking an echoed offset or total when provided.
+At `12c3b83c87229189e6513cccba51343aebbcd027`, 28 new tests failed because traversal ignored echoed offsets, totals and continuation flags. **Verification evidence:** With `json_api_forge/pagination.py` updated, both clients reject inconsistent metadata before yielding and follow valid short pages (10.4). Compared CRUD, Mongo and datasource shapes against main `b57a7a5ced06cfdc0e13e1f493cb0d9b363af2e8` by source inspection. Live server and SDK CI pending.
 
 Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-library/json_api_forge/pagination.py#L45-L79
 

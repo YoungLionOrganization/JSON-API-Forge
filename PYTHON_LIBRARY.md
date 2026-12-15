@@ -59,6 +59,8 @@ async with AsyncForgeClient(url, api_key=key) as forge:
     ])
 ```
 
+Offset pages may omit `offset`, `total` and `has_more`. When present, the echoed offset must match the requested integer. A nonnegative integer total must account for the returned rows, and a boolean `has_more` must agree with that total. An empty page at or beyond the total is valid. The SDK uses either continuation hint to follow short pages or stop on a full final page. Without hints it uses the effective page limit. Inconsistent metadata or an empty page claiming more rows now raises `ForgeHTTPError` before yielding that page. Totals describe each response and can change between requests.
+
 Iteration fetches on demand, buffers at most one bounded response and stops at `max_items`. Stopping or cancelling async iteration does not start a new page. Invalid pages and repeated cursors raise `ForgeHTTPError` with the server request ID. A cursor is not a database snapshot; changes to its ordering field during traversal can change results.
 
 `batch_create_items` sends one transaction to the resource's `/_batch` endpoint. It requires 1–5000 object payloads; the configured server `max_batch_size` may be lower. The entire batch succeeds or rolls back. The server batch endpoint does not implement idempotent replay, so the helper never automatically retries or splits it. If a network failure leaves the result uncertain, reconcile application identifiers before resubmitting.

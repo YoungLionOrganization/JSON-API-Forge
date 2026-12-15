@@ -77,8 +77,24 @@ class Pagination:
                 invalid("Final cursor response must have a null next_cursor")
             done = done or not more
         else:
-            self.offset += len(items)
-            done = done or len(items) < effective_limit
+            offset = data.get("offset", self.offset)
+            if type(offset) is not int or offset != self.offset:
+                invalid("Offset response does not match the requested offset")
+            end = self.offset + len(items)
+            more = data.get("has_more", len(items) == effective_limit)
+            if type(more) is not bool:
+                invalid("Offset response contains an invalid has_more")
+            if "total" in data:
+                total = data["total"]
+                if type(total) is not int or total < 0 or (items and end > total):
+                    invalid("Offset response contains an invalid total")
+                if "has_more" in data and more != (end < total):
+                    invalid("Offset response has_more disagrees with total")
+                more = end < total
+            if more and not items:
+                invalid("Offset response did not advance")
+            self.offset = end
+            done = done or not more
         self.yielded += len(items)
         return items, done
 

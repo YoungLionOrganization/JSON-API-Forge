@@ -210,3 +210,58 @@ def test_server_page_size_cap_does_not_truncate_offset_results(asynchronous):
 def test_invalid_effective_page_limit_fails(limit):
     with pytest.raises(ForgeHTTPError, match="effective limit"):
         traverse(lambda _: httpx.Response(200, json={"items": [], "limit": limit}))
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"items": [{}], "offset": 0},
+        {"items": [{}], "offset": True},
+        {"items": [{}], "offset": "1"},
+        {"items": [{}], "total": 1},
+        {"items": [], "total": True},
+        {"items": [], "total": -1},
+        {"items": [], "total": None},
+        {"items": [], "total": 2},
+        {"items": [], "has_more": True},
+        {"items": [{}], "has_more": 1},
+        {"items": [{}], "total": 2, "has_more": True},
+        {"items": [{}], "total": 3, "has_more": False},
+    ],
+)
+def test_offset_metadata_must_match_request_and_rows(payload, asynchronous):
+    def handler(_):
+        return httpx.Response(200, json=payload, headers={"X-Request-ID": "bad-offset"})
+
+    with pytest.raises(ForgeHTTPError) as error:
+        traverse(handler, asynchronous=asynchronous, params={"offset": 1}, max_items=1)
+    assert error.value.request_id == "bad-offset"
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("field", ["total", "has_more"])
+def test_offset_continuation_handles_short_and_full_pages(field, asynchronous):
+    offsets = []
+
+    def handler(request):
+        offset = int(request.url.params["offset"])
+        offsets.append(offset)
+        assert offset in (1, 2)
+        rows = [{"id": 1}] if offset == 1 else [{"id": 2}, {"id": 3}]
+        return httpx.Response(200, json={"items": rows, "offset": offset, field: 4 if field == "total" else offset == 1})
+
+    assert traverse(handler, asynchronous=asynchronous, params={"offset": 1}, page_size=2) == [{"id": 1}, {"id": 2}, {"id": 3}]
+    assert offsets == [1, 2]
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_offset_beyond_total_is_empty(asynchronous):
+    assert (
+        traverse(
+            lambda _: httpx.Response(200, json={"items": [], "offset": 5, "total": 3}),
+            asynchronous=asynchronous,
+            params={"offset": 5},
+        )
+        == []
+    )

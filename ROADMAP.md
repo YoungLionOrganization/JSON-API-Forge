@@ -140,11 +140,12 @@ Dependencies: 1–6→7; 7→14/15; 5/6→9–11; 12→13→14→15; 3/4/6/7→1
   - [ ] 10.1 Keep offset default and cursor explicit — [Architecture L715–L717](ARCHITECTURE.md#L715-L717)
   - [ ] 10.2 Preserve filters across pages — [Architecture L719–L721](ARCHITECTURE.md#L719-L721)
   - [ ] 10.3 Fetch lazily and bound one page — [Architecture L723–L725](ARCHITECTURE.md#L723-L725)
-  - [ ] 10.4 Detect malformed or repeated continuation — [Architecture L727–L729](ARCHITECTURE.md#L727-L729)
+  - [x] 10.4 Detect malformed or repeated continuation — [Architecture L727–L729](ARCHITECTURE.md#L727-L729)
   - [ ] 10.5 Define checkpoint semantics — [Architecture L731–L733](ARCHITECTURE.md#L731-L733)
   - [ ] 10.6 Qualify snapshot consistency only with server support — [Architecture L735–L737](ARCHITECTURE.md#L735-L737)
   - [ ] 10.7 Add configurable page-request ceiling and elapsed-time budget — [#120](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/120) — [Architecture L739–L757](ARCHITECTURE.md#L739-L757)
   - [ ] 10.8 Validate offset and continuation metadata against request — [#121](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/121) — [Architecture L759–L777](ARCHITECTURE.md#L759-L777)
+    - 10.8 implemented and locally verified with sync/async fixtures. SDK CI pending for #121.
   - [ ] 10.9 Make pagination resumable with explicit checkpoint state — [#122](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/122) — [Architecture L779–L797](ARCHITECTURE.md#L779-L797)
   - [ ] 10.10 Support snapshot-consistent pagination contracts — [#123](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/123) — [Architecture L799–L817](ARCHITECTURE.md#L799-L817)
   - [x] 10.11 Record existing traversal contract — baseline evidence only — [Architecture L819–L823](ARCHITECTURE.md#L819-L823)
