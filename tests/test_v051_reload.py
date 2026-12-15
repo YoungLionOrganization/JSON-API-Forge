@@ -503,3 +503,41 @@ async def test_background_watcher_recovers_without_another_edit(tmp_path, monkey
         assert attempts == ["alpha", "alpha"]
     finally:
         await live.close()
+
+
+async def test_retired_close_failure_does_not_stop_watcher(tmp_path, monkeypatch, caplog):
+    root = configure(tmp_path, monkeypatch)
+    monkeypatch.setattr(settings, "apps_auto_reload", True)
+    monkeypatch.setattr(settings, "apps_reload_interval_seconds", 0.1)
+    monkeypatch.setattr(settings, "apps_reload_debounce_seconds", 0.1)
+    write_app(root, "Alpha", "alpha", 1)
+    live = ReloadingForge(root)
+    await live.start()
+    close = live.current.close
+    failed = asyncio.Event()
+
+    async def broken_close():
+        await close()
+        failed.set()
+        raise RuntimeError("sensitive driver message")
+
+    async def switched():
+        while live.generation < 2:
+            if live._watcher.done():
+                live._watcher.result()
+            await asyncio.sleep(0.025)
+
+    monkeypatch.setattr(live.current, "close", broken_close)
+    try:
+        write_app(root, "Alpha", "alpha", 2)
+        assert await live.reload_now()
+        await asyncio.wait_for(failed.wait(), 4)
+        write_app(root, "Alpha", "alpha", 3)
+        await asyncio.wait_for(switched(), 5)
+        assert not live._watcher.done()
+        assert "Retired generation cleanup failed error_type=RuntimeError" in caplog.text
+        assert "sensitive driver message" not in caplog.text
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=live), base_url="http://testserver") as client:
+            assert (await client.get("/api/alpha/v1/info")).json() == {"value": 3}
+    finally:
+        await live.close()

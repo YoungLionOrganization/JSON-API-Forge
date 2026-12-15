@@ -23,6 +23,8 @@ A candidate route table and runtime are built before one atomic switch. Unchange
 apps keep their existing services. Active requests, streams and WebSockets retain
 their original generation until completion. At most two old generations may drain;
 further changes wait while long-lived streams keep both generations active.
+A retired lifespan cleanup failure logs the exception type and releases its slot.
+The watcher continues processing edits. Check failed driver cleanup separately.
 
 Malformed edits and runtime startup failures retain the affected app's last valid
 configuration. Other valid changes can proceed. On initial startup every app

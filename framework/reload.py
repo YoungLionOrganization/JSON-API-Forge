@@ -118,6 +118,13 @@ class ReloadingForge:
             await task
         self._retired.clear()
 
+    @staticmethod
+    async def _retire(generation: _Generation):
+        try:
+            await generation.close()
+        except Exception as exc:
+            log.error("Retired generation cleanup failed error_type=%s", type(exc).__name__)
+
     def _due(self, signature):
         return signature != self._observed or (self._retry_at is not None and monotonic() >= self._retry_at)
 
@@ -187,7 +194,7 @@ class ReloadingForge:
                 candidate = None
                 self.generation += 1
                 self._record_attempt(signature, transient, transient is not None)
-                self._retired.append((old, asyncio.create_task(old.close(), name="forge-retired-generation")))
+                self._retired.append((old, asyncio.create_task(self._retire(old), name="forge-retired-generation")))
                 log.info(
                     "Applied app configuration generation=%d apps=%d retained_errors=%d", self.generation, len(config.projects), len(issues)
                 )
