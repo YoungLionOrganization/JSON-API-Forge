@@ -732,7 +732,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 ### 10.5 Define checkpoint semantics
 
-**Implementation / acceptance:** Resume with explicit page mode, filter/order/resource identity and cursor or offset; no false snapshot guarantee under concurrent mutation.
+**Implementation / acceptance:** Resume with explicit page mode, filter/order/resource identity and cursor or offset; no false snapshot guarantee under concurrent mutation. **Verification evidence:** On Linux Python 3.12.14, HTTPX 0.28.1, six checkpoint tests failed before implementation at 560ec23. With the page API in client.py, models.py and pagination.py on f48f19fb9eb3372e63c22e9554c17c0d464b3610, `python -m pytest -q tests/test_v052_pagination.py` passed 106 cases, including interrupted traversal, sync/async resume and query mismatch rejection with MockTransport.
 
 ### 10.6 Qualify snapshot consistency only with server support
 
@@ -780,7 +780,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 ### 10.9 Make pagination resumable with explicit checkpoint state
 
-**Implementation / acceptance:** Expose opaque checkpoint state with mode, cursor/offset and stable query identity; reject mismatched resumes.
+**Implementation / acceptance:** Expose opaque checkpoint state with mode, cursor/offset and stable query identity; reject mismatched resumes. **Verification evidence:** Local checks in 10.5 passed. Hosted SDK CI pending for #122.
 
 **Reported issue:** [#122](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/122) — [Python SDK][P2] Make pagination resumable with explicit checkpoint state. Issue priority [P2]; reproduce against current revision before implementation.
 

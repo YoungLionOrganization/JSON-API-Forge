@@ -61,6 +61,15 @@ async with AsyncForgeClient(url, api_key=key) as forge:
     ])
 ```
 
+For page-level recovery use `iter_pages` on either client. It accepts the same traversal options and yields `ForgePage` objects. Commit every row in a page before saving its opaque `checkpoint`. Persist completion separately when the checkpoint is `None`, since passing `None` starts a new traversal. An item cap can stop iteration with a usable checkpoint.
+
+```python
+for page in forge.iter_pages("task-board", "tasks", params={"status": "todo"}, checkpoint=saved):
+    store_page_and_progress(page.items, page.checkpoint, finished=page.checkpoint is None)
+```
+
+Resume with the same base URL, project, resource, mode, filters and ordering. Omit the starting offset or cursor. Budgets reset on resume. A mismatch raises `ValueError` before any request. The checkpoint contains the position and a checksum for accidental mismatches. Keep it private in trusted storage and use the same account. It grants no permissions and provides no snapshot or exactly-once guarantee.
+
 Offset pages may omit `offset`, `total` and `has_more`. When present, the echoed offset must match the requested integer. A nonnegative integer total must account for the returned rows, and a boolean `has_more` must agree with that total. An empty page at or beyond the total is valid. The SDK uses either continuation hint to follow short pages or stop on a full final page. Without hints it uses the effective page limit. Inconsistent metadata or an empty page claiming more rows now raises `ForgeHTTPError` before yielding that page. Totals describe each response and can change between requests.
 
 Both iterators accept optional `max_pages` (1–1,000,000 logical page fetches) and `traversal_timeout` (positive finite seconds from first iteration). Omitting both preserves existing behavior. The monotonic clock includes consumer pauses. Checks run before each fetch and before accepting its response. A late page yields no rows. Already accepted pages finish yielding. In-flight HTTP calls and retries still use the client timeout and retry policy.

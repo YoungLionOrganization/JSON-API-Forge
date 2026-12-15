@@ -370,3 +370,94 @@ def test_paused_consumer_reaches_deadline_before_next_page(monkeypatch):
             next(items)
         assert error.value.resume_params == {"cursor": "opaque"}
         assert len(calls) == 1
+
+
+def collect_pages(handler, asynchronous, *, url="https://forge.test", project="p", resource="tasks", **kwargs):
+    if asynchronous:
+
+        async def run():
+            async with AsyncForgeClient(url, transport=httpx.MockTransport(handler)) as client:
+                return [page async for page in client.iter_pages(project, resource, **kwargs)]
+
+        return asyncio.run(run())
+    with ForgeClient(url, transport=httpx.MockTransport(handler)) as client:
+        return list(client.iter_pages(project, resource, **kwargs))
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("mode", ["offset", "cursor"])
+def test_resume_committed_page_across_clients(asynchronous, mode):
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.params.get(mode))
+        first = len(seen) == 1
+        return httpx.Response(200, json={"items": [{"id": len(seen)}], "has_more": first, "next_cursor": "next.a+&" if first else None})
+
+    (first,) = collect_pages(handler, asynchronous, pagination=mode, max_items=1, params={"tag": ["x", "y"], "status": "private"})
+    assert first.items == [{"id": 1}]
+    assert first.checkpoint and "private" not in first.checkpoint
+    assert "next.a+&" not in repr(first)
+    assert len(seen) == 1
+    saved = json.loads(json.dumps(first.checkpoint))
+    (last,) = collect_pages(handler, not asynchronous, pagination=mode, params={"status": "private", "tag": ["x", "y"]}, checkpoint=saved)
+    assert last.items == [{"id": 2}]
+    assert last.checkpoint is None
+    assert seen == (["0", "1"] if mode == "offset" else [None, "next.a+&"])
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_checkpoint_mismatch_fails_before_fetch(asynchronous):
+    def fail(_):
+        pytest.fail("checkpoint mismatch sent a request")
+
+    params = {"sort": "name", "tag": ["x", "y"]}
+    (first,) = collect_pages(
+        lambda _: httpx.Response(200, json={"items": [{}], "has_more": True}), asynchronous, params=params, max_items=1
+    )
+    saved = first.checkpoint
+    for changed in [
+        {"url": "https://other.test"},
+        {"project": "other"},
+        {"resource": "other"},
+        {"pagination": "cursor", "params": {}},
+        {"params": {**params, "tag": ["y", "x"]}},
+        {"params": {**params, "sort": "-name"}},
+        {"params": {**params, "offset": 1}},
+        {"checkpoint": saved + "0"},
+        {"checkpoint": ""},
+        {"checkpoint": "x" * 9000},
+    ]:
+        with pytest.raises(ValueError, match="checkpoint"):
+            collect_pages(fail, asynchronous, **{"params": params, "checkpoint": saved, **changed})
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_interrupted_page_iterator_never_prefetches(asynchronous):
+    seen = []
+
+    def handler(request):
+        offset = int(request.url.params["offset"])
+        seen.append(offset)
+        return httpx.Response(200, json={"items": [{"id": offset}], "total": 2})
+
+    if asynchronous:
+
+        async def run():
+            async with AsyncForgeClient("https://forge.test", transport=httpx.MockTransport(handler)) as client:
+                pages = client.iter_pages("p", "tasks")
+                first = await anext(pages)
+                await pages.aclose()
+                return first
+
+        first = asyncio.run(run())
+    else:
+        with ForgeClient("https://forge.test", transport=httpx.MockTransport(handler)) as client:
+            pages = client.iter_pages("p", "tasks")
+            first = next(pages)
+            pages.close()
+    assert seen == [0]
+    (last,) = collect_pages(handler, asynchronous, checkpoint=first.checkpoint)
+    assert first.items + last.items == [{"id": 0}, {"id": 1}]
+    assert last.checkpoint is None
+    assert seen == [0, 1]

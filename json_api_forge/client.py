@@ -27,7 +27,7 @@ from .errors import (
     ForgeTransportError,
     safe_error_text,
 )
-from .models import ForgeResponse, JsonObject, RequestAttempt
+from .models import ForgePage, ForgeResponse, JsonObject, RequestAttempt
 from .options import RetryPolicy
 from .pagination import Pagination, batch_payload
 
@@ -590,6 +590,28 @@ class ForgeClient:
             if done:
                 return
 
+    def iter_pages(
+        self,
+        project: str,
+        resource: str,
+        *,
+        params: Mapping[str, Any] | None = None,
+        page_size: int = 100,
+        max_items: int = 10_000,
+        pagination: Literal["offset", "cursor"] = "offset",
+        max_pages: int | None = None,
+        traversal_timeout: float | None = None,
+        checkpoint: str | None = None,
+    ) -> Iterator[ForgePage]:
+        pages = Pagination(params, page_size, max_items, pagination, max_pages=max_pages, traversal_timeout=traversal_timeout)
+        pages.bind(str(self._client.base_url), project, resource, checkpoint)
+        while True:
+            items, done = pages.consume(self.list_items(project, resource, params=pages.next_query()))
+            yield ForgePage(items, pages.checkpoint())
+            del items
+            if done:
+                return
+
     def batch_create_items(self, project: str, resource: str, payloads: Sequence[Mapping[str, Any]]) -> ForgeResponse[JsonObject]:
         """Submit one atomic batch; POST is never automatically retried."""
         return self.request("POST", f"api/{_segment(project)}/v1/{_route(resource)}/_batch", json_body=batch_payload(payloads))
@@ -834,6 +856,28 @@ class AsyncForgeClient:
             items, done = pages.consume(await self.list_items(project, resource, params=pages.next_query()))
             for item in items:
                 yield item
+            if done:
+                return
+
+    async def iter_pages(
+        self,
+        project: str,
+        resource: str,
+        *,
+        params: Mapping[str, Any] | None = None,
+        page_size: int = 100,
+        max_items: int = 10_000,
+        pagination: Literal["offset", "cursor"] = "offset",
+        max_pages: int | None = None,
+        traversal_timeout: float | None = None,
+        checkpoint: str | None = None,
+    ) -> AsyncIterator[ForgePage]:
+        pages = Pagination(params, page_size, max_items, pagination, max_pages=max_pages, traversal_timeout=traversal_timeout)
+        pages.bind(str(self._client.base_url), project, resource, checkpoint)
+        while True:
+            items, done = pages.consume(await self.list_items(project, resource, params=pages.next_query()))
+            yield ForgePage(items, pages.checkpoint())
+            del items
             if done:
                 return
 

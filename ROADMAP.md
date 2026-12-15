@@ -141,7 +141,7 @@ Dependencies: 1–6→7; 7→14/15; 5/6→9–11; 12→13→14→15; 3/4/6/7→1
   - [x] 10.2 Preserve filters across pages — [Architecture L721–L723](ARCHITECTURE.md#L721-L723)
   - [ ] 10.3 Fetch lazily and bound one page — [Architecture L725–L727](ARCHITECTURE.md#L725-L727)
   - [x] 10.4 Detect malformed or repeated continuation — [Architecture L729–L731](ARCHITECTURE.md#L729-L731)
-  - [ ] 10.5 Define checkpoint semantics — [Architecture L733–L735](ARCHITECTURE.md#L733-L735)
+  - [x] 10.5 Define checkpoint semantics — [Architecture L733–L735](ARCHITECTURE.md#L733-L735)
   - [ ] 10.6 Qualify snapshot consistency only with server support — [Architecture L737–L739](ARCHITECTURE.md#L737-L739)
   - [ ] 10.7 Add configurable page-request ceiling and elapsed-time budget — [#120](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/120) — [Architecture L741–L759](ARCHITECTURE.md#L741-L759)
   - [ ] 10.8 Validate offset and continuation metadata against request — [#121](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/121) — [Architecture L761–L779](ARCHITECTURE.md#L761-L779)

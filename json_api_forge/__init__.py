@@ -21,7 +21,7 @@ from .errors import (
     ForgeSessionError,
     ForgeTransportError,
 )
-from .models import ForgeResponse, JsonObject, RequestAttempt
+from .models import ForgePage, ForgeResponse, JsonObject, RequestAttempt
 from .options import RetryPolicy
 
 __all__ = [
@@ -39,6 +39,7 @@ __all__ = [
     "EditorControlPlaneClient",
     "ForgeError",
     "ForgeHTTPError",
+    "ForgePage",
     "ForgePaginationLimit",
     "ForgeIntegrationError",
     "ForgeResponse",

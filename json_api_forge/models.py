@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Generic, TypeVar
 
 T = TypeVar("T")
@@ -16,6 +16,12 @@ class ForgeResponse(Generic[T]):
 
 
 JsonObject = dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class ForgePage:
+    items: list[JsonObject]
+    checkpoint: str | None = field(repr=False)
 
 
 @dataclass(frozen=True, slots=True)

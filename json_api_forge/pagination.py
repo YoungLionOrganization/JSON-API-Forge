@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
+from hashlib import sha256
 from sys import float_info
 from time import monotonic
 from typing import Any, Literal
@@ -66,6 +68,39 @@ class Pagination:
     def valid_cursor(value: Any) -> bool:
         return isinstance(value, str) and 0 < len(value) <= 8192 and all(ord(char) >= 32 and ord(char) != 127 for char in value)
 
+    def bind(self, base_url: str, project: str, resource: str, checkpoint: str | None) -> None:
+        filters = {k: v for k, v in self.params.items() if k not in {"offset", "cursor", "limit"}}
+        query = httpx.QueryParams(filters)
+        identity = [base_url, project, resource, self.mode, [(k, query.get_list(k)) for k in sorted(query)]]
+        self._identity = sha256(json.dumps(identity).encode()).digest()
+        if checkpoint is None:
+            return
+        if "offset" in self.params or "cursor" in self.params:
+            raise ValueError("checkpoint cannot be combined with offset or cursor")
+        if not isinstance(checkpoint, str) or len(checkpoint) > 8300:
+            raise ValueError("Invalid checkpoint")
+        position = checkpoint.split(".", 3)[-1]
+        if checkpoint != self._token(position):
+            raise ValueError("Invalid checkpoint or mismatched query")
+        if self.mode == "offset":
+            if not position.isascii() or not position.isdecimal():
+                raise ValueError("Invalid offset checkpoint")
+            self.offset = int(position)
+        else:
+            if not self.valid_cursor(position):
+                raise ValueError("Invalid cursor checkpoint")
+            self.cursor = position
+            self.seen.add(position)
+
+    def _token(self, position: str) -> str:
+        digest = sha256(self._identity + json.dumps(position).encode()).hexdigest()
+        return f"v1.{self.mode}.{digest}.{position}"
+
+    def checkpoint(self) -> str | None:
+        if not self.has_more:
+            return None
+        return self._token(str(self.offset if self.mode == "offset" else self.cursor))
+
     def _limit(self, reason: str) -> ForgePaginationLimit:
         if self.mode == "offset":
             return ForgePaginationLimit(reason, {"offset": self.offset})
@@ -119,7 +154,6 @@ class Pagination:
                 self.cursor = cursor
             elif cursor is not None:
                 invalid("Final cursor response must have a null next_cursor")
-            done = done or not more
         else:
             offset = data.get("offset", self.offset)
             if type(offset) is not int or offset != self.offset:
@@ -138,9 +172,9 @@ class Pagination:
             if more and not items:
                 invalid("Offset response did not advance")
             self.offset = end
-            done = done or not more
         self.yielded += len(items)
-        return items, done
+        self.has_more = more
+        return items, done or not more
 
 
 def batch_payload(payloads: Sequence[Mapping[str, Any]]) -> list[JsonObject]:
