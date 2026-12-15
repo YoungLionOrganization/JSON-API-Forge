@@ -76,8 +76,13 @@ private:
     QPushButton *m_addProperty = nullptr;
     QPushButton *m_removeProperty = nullptr;
     QSplitter *m_splitter = nullptr;
-    QList<QJsonObject> m_history;
-    QList<QStringList> m_selections;
+    struct Snapshot {
+        QJsonObject document;
+        QStringList selection;
+        qsizetype bytes;
+    };
+    void appendSnapshot();
+    QList<Snapshot> m_history;
     qsizetype m_historyIndex = 0;
     QStringList m_selection;
     QJsonObject m_document;

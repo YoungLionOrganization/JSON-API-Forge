@@ -169,6 +169,7 @@ private slots:
     void duplicateMembersKeepOriginalCode();
     void repeatedVisualModePreservesEdits();
     void visualUndoHistoryBelongsToDocument();
+    void visualUndoByteLimit();
     void localProjectRefreshPreservesDocumentAndSelection();
     void remoteSavesRemainSerialized();
     void failedRemoteSaveAllowsRetry();
@@ -462,6 +463,40 @@ void EditorUiTests::repeatedVisualModePreservesEdits()
     window.showCodeMode();
     window.showVisualMode();
     QCOMPARE(window.m_visualDesigner->document(), edited);
+}
+
+void EditorUiTests::visualUndoByteLimit()
+{
+    VisualDesigner designer;
+    designer.setDocument(QJsonObject{
+        {QStringLiteral("payload"), QString(5 * 1024 * 1024, u'x')},
+        {QStringLiteral("resources"), QJsonArray{QJsonObject{{QStringLiteral("path"), QStringLiteral("start")}}}}});
+    auto *tree = designer.findChild<QTreeWidget *>(QStringLiteral("designerCanvas"));
+    tree->setCurrentItem(tree->topLevelItem(1)->child(0));
+    auto *undo = designer.findChild<QPushButton *>(QStringLiteral("visualUndo"));
+    auto *redo = designer.findChild<QPushButton *>(QStringLiteral("visualRedo"));
+    for (int i = 1; i <= 5; ++i) {
+        auto *value = propertyValue(&designer, QStringLiteral("path"));
+        QVERIFY(value);
+        value->setText(QString::number(i));
+    }
+    // Only three snapshots fit in 16 MiB, including the current document.
+    designer.undo();
+    designer.undo();
+    QVERIFY(!undo->isEnabled());
+    QVERIFY(!undo->toolTip().isEmpty());
+    QVERIFY(tree->currentItem());
+    QCOMPARE(tree->currentItem()->text(0), QStringLiteral("3"));
+    designer.redo();
+    QCOMPARE(tree->currentItem()->text(0), QStringLiteral("4"));
+    propertyValue(&designer, QStringLiteral("path"))->setText(QStringLiteral("new"));
+    QVERIFY(!redo->isEnabled());
+    designer.undo();
+    designer.undo();
+    QCOMPARE(tree->currentItem()->text(0), QStringLiteral("3"));
+    designer.resetHistory();
+    QVERIFY(undo->toolTip().isEmpty());
+    QVERIFY(!redo->isEnabled());
 }
 
 void EditorUiTests::visualUndoHistoryBelongsToDocument()

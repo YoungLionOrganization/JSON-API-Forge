@@ -261,7 +261,7 @@ VisualDesigner::VisualDesigner(QWidget *parent) : QWidget(parent)
         return button;
     };
     auto *root = action(QStringLiteral("Document"), QStringLiteral("visualRoot"));
-    m_undo = action(QStringLiteral("Undo"), QStringLiteral("visualUndo"));
+    m_undo = action(tr("Undo"), QStringLiteral("visualUndo"));
     m_redo = action(QStringLiteral("Redo"), QStringLiteral("visualRedo"));
     m_duplicate = action(QStringLiteral("Duplicate"), QStringLiteral("visualDuplicate"));
     m_remove = action(QStringLiteral("Delete"), QStringLiteral("visualDelete"));
@@ -429,9 +429,10 @@ void VisualDesigner::setDocument(const QJsonObject &document)
 
 void VisualDesigner::resetHistory()
 {
-    m_history = {m_document};
-    m_selections = {m_selection};
-    m_historyIndex = 0;
+    m_history.clear();
+    m_undo->setText(tr("Undo"));
+    m_undo->setToolTip({});
+    appendSnapshot();
     updateControls();
 }
 
@@ -443,17 +444,34 @@ QStringList VisualDesigner::selectedPath() const
 }
 QJsonValue VisualDesigner::selectedValue() const { return atPath(m_document, m_selection); }
 
+void VisualDesigner::appendSnapshot()
+{
+    // Charge compact JSON bytes once per edit. Keep Qt's shared objects for lossless undo.
+    constexpr qsizetype maxBytes = 16 * 1024 * 1024;
+    constexpr qsizetype maxSnapshots = 31;
+    const auto bytes = QJsonDocument(m_document).toJson(QJsonDocument::Compact).size();
+    m_history.append(Snapshot{m_document, m_selection, bytes});
+    qsizetype remaining = maxBytes - bytes;
+    qsizetype first = m_history.size() - 1;
+    while (first > 0 && m_history.size() - first < maxSnapshots && m_history.at(first - 1).bytes <= remaining) {
+        remaining -= m_history.at(--first).bytes;
+    }
+    if (first > 0) {
+        m_history.remove(0, first);
+        m_undo->setText(tr("Undo (limited)"));
+        m_undo->setToolTip(tr("Older changes were removed to keep at most 30 edits within 16 MiB of compact JSON."));
+    }
+    m_historyIndex = m_history.size() - 1;
+}
+
 void VisualDesigner::commit(const QJsonObject &document, const QStringList &selection)
 {
     if (document == m_document) { return; }
-    m_selections[m_historyIndex] = m_selection;
-    while (m_history.size() > m_historyIndex + 1) { m_history.removeLast(); m_selections.removeLast(); }
+    m_history[m_historyIndex].selection = m_selection;
+    m_history.resize(m_historyIndex + 1);
     m_document = document;
     m_selection = selection;
-    m_history.append(document);
-    m_selections.append(selection);
-    if (m_history.size() > 31) { m_history.removeFirst(); m_selections.removeFirst(); }
-    m_historyIndex = m_history.size() - 1;
+    appendSnapshot();
     refreshCanvas();
     emit documentChanged(m_document);
 }
@@ -467,10 +485,10 @@ void VisualDesigner::replaceSelection(const QJsonValue &value)
 void VisualDesigner::undo()
 {
     if (m_historyIndex == 0) { return; }
-    m_selections[m_historyIndex] = m_selection;
+    m_history[m_historyIndex].selection = m_selection;
     --m_historyIndex;
-    m_document = m_history.at(m_historyIndex);
-    m_selection = m_selections.at(m_historyIndex);
+    m_document = m_history.at(m_historyIndex).document;
+    m_selection = m_history.at(m_historyIndex).selection;
     refreshCanvas();
     emit documentChanged(m_document);
 }
@@ -478,8 +496,8 @@ void VisualDesigner::redo()
 {
     if (m_historyIndex + 1 >= m_history.size()) { return; }
     ++m_historyIndex;
-    m_document = m_history.at(m_historyIndex);
-    m_selection = m_selections.at(m_historyIndex);
+    m_document = m_history.at(m_historyIndex).document;
+    m_selection = m_history.at(m_historyIndex).selection;
     refreshCanvas();
     emit documentChanged(m_document);
 }

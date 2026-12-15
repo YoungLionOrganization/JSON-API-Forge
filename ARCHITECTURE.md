@@ -479,7 +479,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Reported context / source:**
 
-History is capped at 31 snapshots, not their combined memory footprint; large documents can still consume substantial memory.
+VisualDesigner keeps the current document and up to 30 prior edits with their selections. Each snapshot is charged its compact JSON size once. The oldest snapshots expire when the total exceeds 16 MiB, preserving the active document even if it alone exceeds the budget. Qt storage overhead and shared allocations vary.
 
 Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/Editor/editor/src/VisualDesigner.cpp#L446-L459
 
