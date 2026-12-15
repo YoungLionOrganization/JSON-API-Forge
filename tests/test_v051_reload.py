@@ -106,6 +106,7 @@ def test_old_generation_drains_and_pending_changes_are_bounded(tmp_path, monkeyp
         released = asyncio.Event()
         entered = asyncio.Event()
         old = live.current
+        monkeypatch.setattr(settings, "apps_reload_drain_seconds", 0.01)
 
         @old.app.get("/slow")
         async def slow():
@@ -119,7 +120,8 @@ def test_old_generation_drains_and_pending_changes_are_bounded(tmp_path, monkeyp
             await entered.wait()
             write_app(root, "Alpha", "alpha", 2)
             assert await live.reload_now()
-            assert old.context is not None
+            await asyncio.sleep(0.05)
+            assert old.expired and old.context is not None
             assert (await client.get("/api/alpha/v1/info")).json() == {"value": 2}
             released.set()
             assert (await request).json() == {"old": True}
@@ -541,3 +543,96 @@ async def test_retired_close_failure_does_not_stop_watcher(tmp_path, monkeypatch
             assert (await client.get("/api/alpha/v1/info")).json() == {"value": 3}
     finally:
         await live.close()
+
+
+async def test_expired_retired_streams_release_slots_without_closing_active_services(tmp_path, monkeypatch):
+    root = configure(tmp_path, monkeypatch)
+    write_app(root, "Alpha", "alpha", 0)
+    monkeypatch.setattr(settings, "apps_reload_drain_seconds", 0.1)
+    release = asyncio.Event()
+    live = ReloadingForge(root)
+    await live.start()
+    tasks = []
+    cleaned = []
+
+    async def send(message):
+        pass
+
+    def hold_stream(old, started):
+        async def stream(scope, receive, send):
+            if scope["type"] == "http":
+                await send({"type": "http.response.start", "status": 200, "headers": []})
+                await send({"type": "http.response.body", "body": b"chunk", "more_body": True})
+            else:
+                await send({"type": "websocket.accept"})
+            started.set()
+            try:
+                await asyncio.Future()
+            finally:
+                await release.wait()
+                cleaned.append(old.app.state.runtimes["alpha"].available)
+
+        stream.state = old.app.state
+        return stream
+
+    try:
+        for n, kind in enumerate(("http", "websocket"), 1):
+            started = asyncio.Event()
+            live.current.app = hold_stream(live.current, started)
+            tasks.append(asyncio.create_task(live({"type": kind}, None, send)))
+            await asyncio.wait_for(started.wait(), 2)
+            write_app(root, "Alpha", "alpha", n)
+            assert await live.reload_now()
+        write_app(root, "Alpha", "alpha", 3)
+        assert not await live.reload_now()
+        release.set()
+        done, pending = await asyncio.wait(tasks, timeout=3)
+        assert not pending and all(task.cancelled() for task in done)
+        assert cleaned == [True, True]
+        assert await live.reload_now()
+    finally:
+        release.set()
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await live.close()
+
+
+async def test_retired_streaming_response_finalizes_before_runtime_disposal(tmp_path, monkeypatch):
+    from fastapi.responses import StreamingResponse
+
+    root = configure(tmp_path, monkeypatch)
+    monkeypatch.setattr(settings, "apps_reload_drain_seconds", 0.1)
+    write_app(root, "Alpha", "alpha", 1)
+    live = ReloadingForge(root)
+    await live.start()
+    old = live.current
+    started = asyncio.Event()
+    released = []
+
+    async def chunks():
+        try:
+            yield b"first"
+            started.set()
+            await asyncio.Future()
+        finally:
+            released.append(old.app.state.runtimes["alpha"].available)
+
+    @old.app.get("/stream")
+    async def stream():
+        return StreamingResponse(chunks())
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=live), base_url="http://testserver") as client:
+        task = asyncio.create_task(client.get("/stream"))
+        try:
+            await asyncio.wait_for(started.wait(), 3)
+            write_app(root, "Alpha", "alpha", 2)
+            assert await live.reload_now()
+            await asyncio.wait({task}, timeout=3)
+            assert task.cancelled()
+            assert released == [True]
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            await live.close()
+    assert old.context is None

@@ -20,9 +20,17 @@ are not watched. JSON configuration is limited to 2 MiB per file and 256 fragmen
 per app. Publish configuration files atomically to avoid intermediate states.
 
 A candidate route table and runtime are built before one atomic switch. Unchanged
-apps keep their existing services. Active requests, streams and WebSockets retain
-their original generation until completion. At most two old generations may drain;
-further changes wait while long-lived streams keep both generations active.
+apps keep their existing services. Active requests retain their original
+generation through cleanup. At most two old generations may drain at once.
+
+After `APPS_RELOAD_DRAIN_SECONDS` (default 60, positive and at most 86400),
+retirement requests cooperative cancellation of accepted WebSockets and HTTP
+streams that have sent a non-final chunk without Content-Length. Clients may
+need to reconnect. Fixed-length responses and ordinary pending handlers
+continue. A handler that ignores cancellation can still delay a reload.
+The runtime waits for request cleanup before disposing shared services.
+The stage histogram records drain time under `global` / `reload_drain` and
+the grace-expiry log includes request and stream counts.
 A retired lifespan cleanup failure logs the exception type and releases its slot.
 The watcher continues processing edits. Check failed driver cleanup separately.
 

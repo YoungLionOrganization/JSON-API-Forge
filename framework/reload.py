@@ -17,6 +17,7 @@ from time import monotonic
 from typing import Any
 
 from .config import ForgeConfig, load_config_resilient
+from .observability import measure_stage
 from .runtime import retryable_startup_error
 from .settings import settings
 
@@ -58,6 +59,9 @@ class _Generation:
     context: Any = None
     requests: int = 0
     idle: asyncio.Event = field(default_factory=asyncio.Event)
+
+    streams: set[asyncio.Task] = field(default_factory=set)
+    expired: bool = False
 
     async def start(self):
         self.idle.set()
@@ -121,6 +125,16 @@ class ReloadingForge:
     @staticmethod
     async def _retire(generation: _Generation):
         try:
+            with measure_stage("global", "reload_drain"):
+                if not generation.idle.is_set():
+                    try:
+                        await asyncio.wait_for(generation.idle.wait(), settings.apps_reload_drain_seconds)
+                    except asyncio.TimeoutError:
+                        generation.expired = True
+                        log.warning("Generation drain grace expired requests=%d streams=%d", generation.requests, len(generation.streams))
+                        for task in generation.streams:
+                            task.cancel()
+                        await generation.idle.wait()
             await generation.close()
         except Exception as exc:
             log.error("Retired generation cleanup failed error_type=%s", type(exc).__name__)
@@ -267,11 +281,29 @@ class ReloadingForge:
             await send({"type": "lifespan.shutdown.complete"})
             return
         generation = self.current
+        owner = asyncio.current_task()
+        fixed_length = False
+
+        async def track_stream(message):
+            nonlocal fixed_length
+            kind = message["type"]
+            if kind == "http.response.start":
+                # Middleware may chunk even a regular fixed-length JSON response.
+                fixed_length = any(name.lower() == b"content-length" for name, _ in message.get("headers", ()))
+            if kind == "websocket.accept" or (kind == "http.response.body" and not fixed_length and message.get("more_body")):
+                if generation.expired:
+                    raise asyncio.CancelledError
+                generation.streams.add(owner)
+            elif kind in {"http.response.body", "websocket.close"}:
+                generation.streams.discard(owner)
+            await send(message)
+
         generation.requests += 1
         generation.idle.clear()
         try:
-            await generation.app(scope, receive, send)
+            await generation.app(scope, receive, track_stream)
         finally:
+            generation.streams.discard(owner)
             generation.requests -= 1
             if generation.requests == 0:
                 generation.idle.set()
