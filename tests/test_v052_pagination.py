@@ -265,3 +265,30 @@ def test_offset_beyond_total_is_empty(asynchronous):
         )
         == []
     )
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("mode", ["offset", "cursor"])
+def test_multi_value_filters_are_snapshotted_on_first_fetch(asynchronous, mode):
+    params = {"tag": ["a", "b"]}
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.params.get_list("tag"))
+        params["tag"].append("c")
+        more = len(seen) == 1
+        return httpx.Response(200, json={"items": [{}], "has_more": more, "next_cursor": "next" if more else None})
+
+    assert traverse(handler, asynchronous=asynchronous, pagination=mode, params=params, page_size=1) == [{}, {}]
+    assert seen == [["a", "b"], ["a", "b"]]
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_httpx_query_params_keep_repeated_filters(asynchronous):
+    params = httpx.QueryParams("tag=a&tag=b")
+
+    def handler(request):
+        assert request.url.params.get_list("tag") == ["a", "b"]
+        return httpx.Response(200, json={"items": []})
+
+    assert traverse(handler, asynchronous=asynchronous, params=params) == []

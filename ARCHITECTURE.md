@@ -718,7 +718,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 ### 10.2 Preserve filters across pages
 
-**Implementation / acceptance:** Immutable original params, bounded page_size/max_items, server continuation validated, no accidental duplicate query mutation.
+**Implementation / acceptance:** Immutable original params, bounded page_size/max_items, server continuation validated, no accidental duplicate query mutation. **Verification evidence:** On Linux CPython 3.12.14, HTTPX 0.28.1 MockTransport, six filter cases failed on `41ace0340f6c96f5bbe923eac34876ffb261a4e7`. After snapshotting repeated filter values in `json_api_forge/pagination.py`, `python -m pytest -q tests/test_v052_pagination.py` passed 84 cases. Both clients retain list values across pages and preserve repeated HTTPX query keys. Live server and platform matrix pending.
 
 ### 10.3 Fetch lazily and bound one page
 

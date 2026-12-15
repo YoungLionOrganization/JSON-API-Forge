@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
+import httpx
+
 from .errors import ForgeHTTPError
 from .models import ForgeResponse, JsonObject
 
@@ -18,6 +20,13 @@ class Pagination:
         if mode not in {"offset", "cursor"}:
             raise ValueError("pagination must be offset or cursor")
         self.params = dict(params or {})
+        for key, value in self.params.items():
+            if isinstance(params, httpx.QueryParams):
+                value = params.get_list(key)
+                if len(value) == 1:
+                    continue
+            if isinstance(value, list):
+                self.params[key] = tuple(value)
         if mode == "cursor" and {"offset", "sort"} & self.params.keys():
             raise ValueError("cursor pagination does not accept offset or sort")
         if mode == "offset" and "cursor" in self.params:

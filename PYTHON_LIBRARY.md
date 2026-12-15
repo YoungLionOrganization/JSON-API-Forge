@@ -45,7 +45,7 @@ For a POST RPC that you have verified commits all effects and its idempotency re
 
 ## Bounded collection traversal and atomic batches
 
-Both clients support `iter_items(..., pagination="offset" | "cursor")`. The default remains offset; use cursor mode only for resources configured with `pagination_mode: cursor`. Filters are preserved, and `params={"cursor": saved_cursor}` resumes a cursor. Cursor mode rejects `offset` and `sort`. Offset mode accepts an explicit non-negative starting offset.
+Both clients support `iter_items(..., pagination="offset" | "cursor")`. The default remains offset; use cursor mode only for resources configured with `pagination_mode: cursor`. The first fetch captures filters, including list values and repeated keys in `httpx.QueryParams`. Later changes to the caller’s list do not affect traversal. Passing `params={"cursor": saved_cursor}` resumes a cursor. Cursor mode rejects `offset` and `sort`. Offset mode accepts an explicit non-negative starting offset.
 
 ```python
 async with AsyncForgeClient(url, api_key=key) as forge:

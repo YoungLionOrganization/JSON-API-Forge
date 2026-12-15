@@ -138,7 +138,7 @@ Dependencies: 1–6→7; 7→14/15; 5/6→9–11; 12→13→14→15; 3/4/6/7→1
 
 - [ ] 10.0 Offset cursor pagination and traversal — [Architecture L707–L713](ARCHITECTURE.md#L707-L713)
   - [ ] 10.1 Keep offset default and cursor explicit — [Architecture L715–L717](ARCHITECTURE.md#L715-L717)
-  - [ ] 10.2 Preserve filters across pages — [Architecture L719–L721](ARCHITECTURE.md#L719-L721)
+  - [x] 10.2 Preserve filters across pages — [Architecture L719–L721](ARCHITECTURE.md#L719-L721)
   - [ ] 10.3 Fetch lazily and bound one page — [Architecture L723–L725](ARCHITECTURE.md#L723-L725)
   - [x] 10.4 Detect malformed or repeated continuation — [Architecture L727–L729](ARCHITECTURE.md#L727-L729)
   - [ ] 10.5 Define checkpoint semantics — [Architecture L731–L733](ARCHITECTURE.md#L731-L733)
