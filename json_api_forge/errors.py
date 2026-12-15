@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 
 def safe_error_text(value: Any) -> str:
@@ -46,8 +46,28 @@ class ForgeResponseTooLarge(ForgeError):
     """A response exceeded the configured safety limit."""
 
 
+@dataclass(frozen=True, slots=True)
+class ClusterAttempt:
+    """One failed endpoint visit in routing order, without remote text."""
+
+    endpoint_index: int
+    kind: Literal["http", "timeout", "transport"]
+    status_code: int | None = None
+
+
 class ForgeClusterUnavailable(ForgeError):
     """No configured cluster endpoint could complete the request."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        attempts: tuple[ClusterAttempt, ...] = (),
+        reason: Literal["exhausted", "attempt_limit", "circuits_open"] = "exhausted",
+    ):
+        super().__init__(message)
+        self.attempts = attempts
+        self.reason = reason
 
 
 class ForgeIntegrationError(ForgeError):

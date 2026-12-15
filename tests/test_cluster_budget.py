@@ -48,7 +48,8 @@ async def test_cluster_budget_counts_retries_across_all_endpoints(monkeypatch, a
     if deadline:
         assert isinstance(raised.value.__cause__, sdk.ForgeHTTPError)
     else:
-        assert "second" in str(raised.value) and "503" in str(raised.value)
+        assert raised.value.reason == "attempt_limit"
+        assert "endpoint[1]" in str(raised.value) and "503" in str(raised.value)
 
 
 def test_each_request_gets_a_fresh_budget_and_keeps_shorter_endpoint_limit():

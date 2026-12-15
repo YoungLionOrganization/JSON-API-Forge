@@ -10,6 +10,7 @@ from .enterprise import (
     RoutingStrategy,
 )
 from .errors import (
+    ClusterAttempt,
     ForgeClusterUnavailable,
     ForgeDeadlineExceeded,
     ForgeDuplicateJSONMemberError,
@@ -30,6 +31,7 @@ __all__ = [
     "AsyncEditorControlPlaneClient",
     "BulkResult",
     "CircuitBreakerPolicy",
+    "ClusterAttempt",
     "ForgeClient",
     "ForgeCluster",
     "ForgeClusterUnavailable",

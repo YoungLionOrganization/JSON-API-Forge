@@ -12,10 +12,12 @@ from enum import Enum
 from itertools import islice
 from typing import Any, Generic, TypeGuard, TypeVar
 
+import httpx
+
 from ._deadline import ClusterBudget, validate_timeout
 from ._io import wait_owned
 from .client import AsyncForgeClient, ForgeClient, _route, _segment, _transient_transport_error
-from .errors import ForgeClusterUnavailable, ForgeHTTPError, ForgeTransportError
+from .errors import ClusterAttempt, ForgeClusterUnavailable, ForgeHTTPError, ForgeTransportError
 from .models import ForgeResponse
 from .options import SAFE_READ_METHODS
 
@@ -79,6 +81,29 @@ def _retryable(error: Exception) -> TypeGuard[ForgeHTTPError | ForgeTransportErr
     if isinstance(error, ForgeTransportError):
         return _transient_transport_error(error.__cause__)
     return isinstance(error, ForgeHTTPError) and error.status_code >= 500
+
+
+def _summary(index: int, error: ForgeHTTPError | ForgeTransportError) -> ClusterAttempt:
+    if isinstance(error, ForgeHTTPError):
+        return ClusterAttempt(index, "http", error.status_code)
+    return ClusterAttempt(index, "timeout" if isinstance(error.__cause__, httpx.TimeoutException) else "transport")
+
+
+def _unavailable(failures: list[ClusterAttempt], limited: bool) -> ForgeClusterUnavailable:
+    # Never interpolate server-controlled text or endpoint labels into logs.
+    parts = [
+        f"endpoint[{item.endpoint_index}] " + (f"HTTP {item.status_code}" if item.kind == "http" else item.kind) for item in failures[:16]
+    ]
+    if len(failures) > 16:
+        parts.append(f"{len(failures) - 16} more")
+    if limited:
+        parts.append("cluster attempt limit reached")
+    detail = "; ".join(parts) or "all endpoint circuits are open"
+    return ForgeClusterUnavailable(
+        f"No Forge cluster endpoint completed the request: {detail}",
+        attempts=tuple(failures),
+        reason="attempt_limit" if limited else "exhausted" if failures else "circuits_open",
+    )
 
 
 def _failover_permitted(method: str, options: Mapping[str, Any]) -> bool:
@@ -150,6 +175,7 @@ class ForgeCluster:
         self._total_timeout = total_timeout
         self._max_attempts = max_attempts
         self.endpoints = tuple(endpoints)
+        self._indices = {name: index for index, name in enumerate(names)}
         self.strategy = RoutingStrategy(strategy)
         self.circuit_breaker = circuit_breaker or CircuitBreakerPolicy()
         self._states = {endpoint.name: _EndpointState() for endpoint in self.endpoints}
@@ -213,12 +239,11 @@ class ForgeCluster:
         budget = ClusterBudget(self._total_timeout, self._max_attempts)
         if self._total_timeout is not None or self._max_attempts is not None:
             options["_budget"] = budget
-        failures: list[str] = []
+        failures: list[ClusterAttempt] = []
         for endpoint in self._ordered(routing_key):
             budget.deadline.remaining()
             if not budget.reserve():
-                failures.append("cluster attempt limit reached")
-                break
+                raise _unavailable(failures, True)
             try:
                 response = self._clients[endpoint.name].request(method, path, **options)
             except Exception as exc:
@@ -229,12 +254,11 @@ class ForgeCluster:
                     raise
                 budget.deadline.last_error = exc
                 budget.deadline.remaining()
-                failures.append(f"{endpoint.name}: {exc}")
+                failures.append(_summary(self._indices[endpoint.name], exc))
                 continue
             self._success(endpoint)
             return response
-        detail = "; ".join(failures) if failures else "all endpoint circuits are open"
-        raise ForgeClusterUnavailable(f"No Forge cluster endpoint completed the request: {detail}")
+        raise _unavailable(failures, False)
 
     def call_operation(
         self,
@@ -359,6 +383,7 @@ class AsyncForgeCluster:
         self._total_timeout = total_timeout
         self._max_attempts = max_attempts
         self.endpoints = tuple(endpoints)
+        self._indices = {name: index for index, name in enumerate(names)}
         self.strategy = RoutingStrategy(strategy)
         self.circuit_breaker = circuit_breaker or CircuitBreakerPolicy()
         factory = client_factory if client_factory is not None else _async_endpoint_client
@@ -440,12 +465,11 @@ class AsyncForgeCluster:
         budget = ClusterBudget(self._total_timeout, self._max_attempts)
         if self._total_timeout is not None or self._max_attempts is not None:
             options["_budget"] = budget
-        failures: list[str] = []
+        failures: list[ClusterAttempt] = []
         for endpoint in await self._ordered(routing_key):
             budget.deadline.remaining()
             if not budget.reserve():
-                failures.append("cluster attempt limit reached")
-                break
+                raise _unavailable(failures, True)
             try:
                 response = await self._clients[endpoint.name].request(method, path, **options)
             except Exception as exc:
@@ -456,12 +480,11 @@ class AsyncForgeCluster:
                     raise
                 budget.deadline.last_error = exc
                 budget.deadline.remaining()
-                failures.append(f"{endpoint.name}: {exc}")
+                failures.append(_summary(self._indices[endpoint.name], exc))
                 continue
             self._success(endpoint)
             return response
-        detail = "; ".join(failures) if failures else "all endpoint circuits are open"
-        raise ForgeClusterUnavailable(f"No Forge cluster endpoint completed the request: {detail}")
+        raise _unavailable(failures, False)
 
     async def call_operation(
         self,

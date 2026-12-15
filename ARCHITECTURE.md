@@ -1146,6 +1146,8 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-libr
 
 Static review: confirm behavior before implementation. Priority is an engineering impact estimate, not CVSS.
 
+**Verification evidence:** Local 14.9 on c84be0d5a85c2c6f65fd8bbe6d3f30b866415157 plus diagnostic changes. Both tests/test_cluster_diagnostics.py cases exposed private fixture values before the fix. A timeout followed by HTTP 503 now produces ordered index-only records without remote or configured text. On Linux x86_64 `python -m pytest -q tests` passed 457, skipped 4 on each CPython 3.10–3.14. 3.13.5 coverage 93.98% with critical gates passing. Hosted CI pending. Scope excludes raw exception chains and observer events. During verification all-open routing bypassed cooldown, tracked in 13.7.
+
 ## 15.0 Bulk scheduling cancellation and recovery
 
 **Priority:** P0. **Ownership / inspect:** json_api_forge/enterprise.py; json_api_forge/_io.py; tests/test_async_transport_cleanup.py; tests/test_night_cluster.py.
