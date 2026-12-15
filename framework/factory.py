@@ -23,7 +23,7 @@ from .editor_api import EDITOR_PREFIX, register_editor_api
 from .editor_identity import init_editor_identity
 from .observability import measure_stage, metrics_payload, observe, observe_stage
 from .protection import RequestBodyLimitMiddleware, RequestExecutionTimeoutMiddleware, client_ip, host_allowed, ip_allowed, request_is_https
-from .readiness import check_runtime
+from .readiness import ReadinessProbes
 from .routers import register_project_routes
 from .runtime import ProjectRuntime, RuntimeManager
 from .security import authenticate_request, has_permission, init_security
@@ -209,7 +209,16 @@ def create_app(*, apps_dir: Path | str | None = None, _configuration=None, _reus
             await app.state.audit_writer.start()
             await runtime_manager.start()
             app.state.runtimes = runtimes
-            yield
+            app.state.readiness = ReadinessProbes(
+                runtimes,
+                concurrency=settings.readiness_max_concurrency,
+                timeout=settings.readiness_timeout_seconds,
+                ttl=settings.readiness_cache_seconds,
+            )
+            try:
+                yield
+            finally:
+                await app.state.readiness.close()
         finally:
             await asyncio.gather(*(client.close() for client in app.state.jwks_clients.values()), return_exceptions=True)
             app.state.jwks_clients.clear()
@@ -415,19 +424,12 @@ def create_app(*, apps_dir: Path | str | None = None, _configuration=None, _reus
     async def health():
         return {"status": "ok"}
 
-    readiness_slots = asyncio.Semaphore(settings.readiness_max_concurrency)
-
     @_hidden_route(app.get("/ready", tags=["system"], include_in_schema=False))
     async def ready(request: Request):
         detailed = _operator_authorized(request)
         checks = {}
         all_ok = bool(runtimes) and not config_issues
-        results = await asyncio.gather(
-            *(
-                check_runtime(runtime, detailed=detailed, semaphore=readiness_slots, timeout=settings.readiness_timeout_seconds)
-                for runtime in runtimes.values()
-            )
-        )
+        results = await app.state.readiness.get()
         for slug, (project_ok, result) in zip(runtimes, results, strict=True):
             all_ok = all_ok and project_ok
             if detailed:

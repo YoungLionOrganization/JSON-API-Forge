@@ -382,3 +382,42 @@ def test_http_cache_hides_secrets_and_invalidates_all_resource_views(tmp_path):
             await engine.dispose()
 
     asyncio.run(run())
+
+
+async def test_readiness_waiter_cancellation_and_shutdown():
+    from framework.readiness import ReadinessProbes
+
+    started = asyncio.Event()
+    release = asyncio.Event()
+    finished = []
+    calls = []
+
+    async def ping():
+        calls.append(1)
+        started.set()
+        try:
+            await release.wait()
+            return True
+        finally:
+            finished.append(1)
+
+    runtime = SimpleNamespace(
+        available=True, registry=None, mongo_registry=None, cache=SimpleNamespace(ping=ping), limiter=None, event_hub=None, error_type=None
+    )
+    probes = ReadinessProbes({"test": runtime}, concurrency=1, timeout=5, ttl=0)
+    first = asyncio.create_task(probes.get())
+    await asyncio.wait_for(started.wait(), 1)
+    first.cancel()
+    await asyncio.gather(first, return_exceptions=True)
+    assert first.cancelled() and not finished
+    release.set()
+    assert (await probes.get())[0][0]
+    assert len(calls) == len(finished) == 1
+    started.clear()
+    release.clear()
+    next_batch = asyncio.create_task(probes.get())
+    await asyncio.wait_for(started.wait(), 1)
+    await probes.close()
+    await asyncio.gather(next_batch, return_exceptions=True)
+    assert next_batch.cancelled()
+    assert len(calls) == len(finished) == 2

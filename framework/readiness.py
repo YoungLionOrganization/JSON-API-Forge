@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from time import monotonic
 
 from sqlalchemy import text
 
@@ -42,3 +43,34 @@ async def check_runtime(runtime, *, detailed: bool, semaphore: asyncio.Semaphore
     if runtime.error_type:
         result["error_type"] = runtime.error_type
     return healthy, result
+
+
+class ReadinessProbes:
+    """One shared probe batch per application lifespan, with request-local rendering."""
+
+    def __init__(self, runtimes, *, concurrency: int, timeout: float, ttl: float):
+        self.runtimes = runtimes
+        self.slots = asyncio.Semaphore(concurrency)
+        self.timeout = timeout
+        self.ttl = ttl
+        self._task: asyncio.Task | None = None
+        self._expires = 0.0
+
+    async def _collect(self):
+        results = await asyncio.gather(
+            *(check_runtime(runtime, detailed=True, semaphore=self.slots, timeout=self.timeout) for runtime in self.runtimes.values())
+        )
+        self._expires = monotonic() + self.ttl
+        return results
+
+    async def get(self):
+        task = self._task
+        if task is None or (task.done() and monotonic() >= self._expires):
+            self._task = task = asyncio.create_task(self._collect(), name="forge-readiness")
+        return await asyncio.shield(task)
+
+    async def close(self):
+        if self._task is not None:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+            self._task = None

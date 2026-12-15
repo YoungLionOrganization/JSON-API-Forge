@@ -295,3 +295,50 @@ def test_factory_fails_open_limiter_and_process_wide_config_conflicts(monkeypatc
         assert client.get("/api/a/v1/probe", headers={"X-API-Key": "good"}).status_code == 200
         assert client.get("/api/b/v1/probe", headers={"X-API-Key": "good"}).status_code == 503
         assert FakeManager.last.runtimes["b"].error_type == "SharedMiddlewareConflict"
+
+
+async def test_readiness_shares_probes_but_not_operator_details(monkeypatch):
+    import asyncio
+
+    import httpx
+
+    from framework import readiness
+
+    factory, _ = _install(monkeypatch, _project())
+    clock = [1.0]
+    monkeypatch.setattr(readiness, "monotonic", lambda: clock[0], raising=False)
+    app = factory.create_app(apps_dir="unused")
+    calls = 0
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_ping():
+        nonlocal calls
+        calls += 1
+        started.set()
+        await release.wait()
+        if clock[0] == 1.0:
+            raise ConnectionError("private")
+        return True
+
+    async with app.router.lifespan_context(app):
+        app.state.runtimes["p"].cache.ping = slow_ping
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://api.example") as client:
+            operator = {"Authorization": "Bearer operator-secret"}
+            requests = [asyncio.create_task(client.get("/ready", headers=operator if i % 2 else {})) for i in range(20)]
+            await asyncio.wait_for(started.wait(), 2)
+            release.set()
+            responses = await asyncio.wait_for(asyncio.gather(*requests), 3)
+            assert calls == 1
+            for i, response in enumerate(responses):
+                assert response.status_code == 503
+                if i % 2:
+                    assert response.json()["projects"]["p"]["services"]["cache"] == "error:ConnectionError"
+                    assert "private" not in response.text
+                else:
+                    assert response.json() == {"status": "degraded"}
+            assert (await client.get("/ready")).status_code == 503
+            assert calls == 1
+            clock[0] += 1
+            assert (await client.get("/ready")).json() == {"status": "ready"}
+            assert calls == 2
