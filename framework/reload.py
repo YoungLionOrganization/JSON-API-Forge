@@ -17,6 +17,7 @@ from time import monotonic
 from typing import Any
 
 from .config import ForgeConfig, load_config_resilient
+from .io_tasks import finish_io
 from .observability import measure_stage
 from .runtime import retryable_startup_error
 from .settings import settings
@@ -82,6 +83,7 @@ class ReloadingForge:
         self.current = self._build(config, issues)
         self._observed = configuration_signature(self.apps_dir)
         self._lock = asyncio.Lock()
+        self._closing = False
         self._retired: list[tuple[_Generation, asyncio.Task]] = []
         self._watcher: asyncio.Task | None = None
         self.last_error: str | None = None
@@ -108,34 +110,46 @@ class ReloadingForge:
 
     async def start(self):
         await self.current.start()
+        self.current.expired = False
+        self._closing = False
         if settings.apps_auto_reload:
             self._watcher = asyncio.create_task(self._watch(), name="forge-config-watch")
 
     async def close(self):
+        self._closing = True
+        await finish_io(self._shutdown())
+
+    async def _shutdown(self):
         if self._watcher is not None:
             self._watcher.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._watcher
             self._watcher = None
-        await self.current.close()
-        for _generation, task in self._retired:
-            await task
-        self._retired.clear()
+        async with self._lock:
+            try:
+                await self._drain(self.current)
+            finally:
+                for _generation, task in self._retired:
+                    await task
+                self._retired.clear()
 
     @staticmethod
-    async def _retire(generation: _Generation):
+    async def _drain(generation: _Generation):
+        with measure_stage("global", "reload_drain"):
+            if not generation.idle.is_set():
+                try:
+                    await asyncio.wait_for(generation.idle.wait(), settings.apps_reload_drain_seconds)
+                except asyncio.TimeoutError:
+                    generation.expired = True
+                    log.warning("Generation drain grace expired requests=%d streams=%d", generation.requests, len(generation.streams))
+                    for task in generation.streams:
+                        task.cancel()
+                    await generation.idle.wait()
+        await generation.close()
+
+    async def _retire(self, generation: _Generation):
         try:
-            with measure_stage("global", "reload_drain"):
-                if not generation.idle.is_set():
-                    try:
-                        await asyncio.wait_for(generation.idle.wait(), settings.apps_reload_drain_seconds)
-                    except asyncio.TimeoutError:
-                        generation.expired = True
-                        log.warning("Generation drain grace expired requests=%d streams=%d", generation.requests, len(generation.streams))
-                        for task in generation.streams:
-                            task.cancel()
-                        await generation.idle.wait()
-            await generation.close()
+            await self._drain(generation)
         except Exception as exc:
             log.error("Retired generation cleanup failed error_type=%s", type(exc).__name__)
 
@@ -154,14 +168,18 @@ class ReloadingForge:
 
     async def reload_now(self) -> bool:
         """Apply a stable change; useful for explicit maintenance and regression tests."""
+        if self._closing:
+            return False
         async with self._lock:
+            if self._closing:
+                return False
             # Never accumulate unbounded databases/tasks behind a long-lived stream.
             remaining = []
             for generation, task in self._retired:
                 if task.done():
                     task.result()
                 elif generation.idle.is_set():
-                    await task
+                    await asyncio.shield(task)
                 else:
                     remaining.append((generation, task))
             self._retired = remaining
@@ -201,7 +219,7 @@ class ReloadingForge:
                     await candidate.start()
                     if self._failed_existing(candidate):
                         raise RuntimeError("Previous runtime could not be reconstructed")
-                if signature != await asyncio.to_thread(configuration_signature, self.apps_dir):
+                if signature != await asyncio.to_thread(configuration_signature, self.apps_dir) or self._closing:
                     await candidate.close()
                     return False
                 old, self.current = self.current, candidate
@@ -279,6 +297,13 @@ class ReloadingForge:
                 await send({"type": "lifespan.shutdown.failed", "message": type(exc).__name__})
                 return
             await send({"type": "lifespan.shutdown.complete"})
+            return
+        if self._closing:
+            if scope["type"] == "websocket":
+                await send({"type": "websocket.close", "code": 1001})
+            else:
+                await send({"type": "http.response.start", "status": 503, "headers": [(b"content-length", b"0")]})
+                await send({"type": "http.response.body", "body": b""})
             return
         generation = self.current
         owner = asyncio.current_task()

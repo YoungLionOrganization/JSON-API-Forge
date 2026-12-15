@@ -49,6 +49,11 @@ With watching disabled, callers must invoke `reload_now()` after each delay.
 `ReloadingForge.last_attempt` exposes the monotonic start time of the last attempt
 and `last_error` records the transient exception type until recovery.
 
+Once shutdown begins, the live app rejects new HTTP requests with 503 and
+closes incoming WebSockets with code 1001. Reloads cannot publish a new
+generation during shutdown. Existing streams get the same drain grace period.
+Ordinary requests retain their services until they finish.
+
 ## Health and deployment
 
 `/health` is process liveness. `/ready` returns 503 when an app is unavailable,

@@ -636,3 +636,81 @@ async def test_retired_streaming_response_finalizes_before_runtime_disposal(tmp_
             await asyncio.gather(task, return_exceptions=True)
             await live.close()
     assert old.context is None
+
+
+async def test_shutdown_stops_admission_and_preserves_active_request(tmp_path, monkeypatch):
+    root = configure(tmp_path, monkeypatch)
+    write_app(root, "Alpha", "alpha", 1)
+    live = ReloadingForge(root)
+    await live.start()
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    @live.current.app.get("/pending")
+    async def pending():
+        entered.set()
+        await release.wait()
+        return {"available": live.state.runtimes["alpha"].available}
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=live), base_url="http://testserver") as client:
+        active = asyncio.create_task(client.get("/pending"))
+        await asyncio.wait_for(entered.wait(), 3)
+        closing = asyncio.create_task(live.close())
+        try:
+            await asyncio.sleep(0)
+            assert not closing.done()
+            assert (await client.get("/api/alpha/v1/info")).status_code == 503
+            messages = []
+
+            async def send(message):
+                messages.append(message)
+
+            await live({"type": "websocket"}, None, send)
+            assert messages == [{"type": "websocket.close", "code": 1001}]
+            write_app(root, "Alpha", "alpha", 2)
+            assert not await live.reload_now()
+        finally:
+            release.set()
+            await asyncio.wait_for(closing, 3)
+        assert (await active).json() == {"available": True}
+        assert not live.state.runtimes["alpha"].available
+        assert not await live.reload_now()
+        assert live.generation == 0
+        assert (await client.get("/health")).status_code == 503
+
+
+async def test_shutdown_discards_candidate_already_starting(tmp_path, monkeypatch):
+    root = configure(tmp_path, monkeypatch)
+    write_app(root, "Alpha", "alpha", 1)
+    live = ReloadingForge(root)
+    await live.start()
+    original = live.current
+    build = live._build
+    candidates = []
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    def delayed(*args):
+        candidate = build(*args)
+        candidates.append(candidate)
+        start = candidate.start
+
+        async def wait_for_shutdown():
+            await start()
+            entered.set()
+            await release.wait()
+
+        candidate.start = wait_for_shutdown
+        return candidate
+
+    monkeypatch.setattr(live, "_build", delayed)
+    write_app(root, "Alpha", "alpha", 2)
+    reload_task = asyncio.create_task(live.reload_now())
+    await asyncio.wait_for(entered.wait(), 4)
+    closing = asyncio.create_task(live.close())
+    await asyncio.sleep(0)
+    release.set()
+    assert not await asyncio.wait_for(reload_task, 4)
+    await asyncio.wait_for(closing, 4)
+    assert live.current is original and live.generation == 0
+    assert original.context is None and candidates[0].context is None
