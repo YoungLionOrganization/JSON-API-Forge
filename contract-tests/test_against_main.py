@@ -6,13 +6,14 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
+import pytest
 from fastapi import FastAPI
 from framework.editor_api import register_editor_api
 from framework.editor_identity import init_editor_identity
 from framework.settings import Settings
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from json_api_forge import AsyncEditorControlPlaneClient
+from json_api_forge import AsyncEditorControlPlaneClient, ForgeHTTPError
 
 SETUP_TOKEN = "ForgeSetup_7wJ4fE9pQ2mR8yU6nC1xL5vA0sD3kH"
 
@@ -85,6 +86,21 @@ def test_python_sdk_against_main_control_plane(tmp_path: Path) -> None:
                 assert capabilities["call_client_revision"] == 2
                 area = await control.create_area({"project": "Notes", "name": "SDK project area", "visibility": "open"})
                 assert (await control.post_message(area.data["id"], "Control-plane integration is online")).status_code == 201
+                room = area.data["id"]
+                for n in range(4):
+                    await control.post_message(room, f"History {n}")
+                page = (await control.messages(room, limit=5)).data
+                assert len(page["messages"]) == 5
+                if "has_more" in page:
+                    assert page["has_more"] is False and page["next_cursor"] is None
+                    history = [row async for row in control.iter_messages(room, page_size=2)]
+                    assert history == page["messages"][::-1]
+                    with pytest.raises(ForgeHTTPError) as stale:
+                        await control.messages(room, cursor="00000000-0000-4000-8000-000000000000")
+                    assert stale.value.status_code == 410
+                else:
+                    with pytest.raises(ForgeHTTPError, match="cursor history"):
+                        await anext(control.iter_messages(room, page_size=2))
                 source = tmp_path / "Çağrı dosyası.txt"
                 source.write_text("Unicode içerik: Azərbaycan — Türkiye", encoding="utf-8")
                 uploaded = await control.upload_attachment(area.data["id"], source)

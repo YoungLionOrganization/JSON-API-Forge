@@ -334,3 +334,104 @@ def test_control_plane_rejects_invalid_payloads_and_response_shapes(tmp_path: Pa
     with pytest.raises(ValueError, match="regular"):
         client.upload_attachment("area-1", tmp_path)
     client.close()
+
+
+async def _history(handler, asynchronous, **kwargs):
+    transport = httpx.MockTransport(handler)
+    if asynchronous:
+        async with AsyncEditorControlPlaneClient("https://forge.test", transport=transport) as client:
+            client.set_session_token(SESSION)
+            return [row async for row in client.iter_messages("room", **kwargs)]
+    with EditorControlPlaneClient("https://forge.test", transport=transport) as client:
+        client.set_session_token(SESSION)
+        return list(client.iter_messages("room", **kwargs))
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("maximum", [3, 8])
+async def test_message_history_uses_opaque_cursor_and_honors_remaining_limit(asynchronous, maximum):
+    from datetime import datetime, timezone
+
+    rows = [{"id": f"00000000-0000-4000-8000-{n:012d}", "body": str(n)} for n in range(5)]
+    before = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    seen = []
+
+    def handler(request):
+        assert request.url.path == "/__forge/editor/v1/areas/room/messages"
+        assert request.headers["authorization"] == f"Bearer {SESSION}"
+        params = request.url.params
+        if not seen:
+            assert params["before"] == before.isoformat()
+            assert "cursor" not in params
+            end = len(rows)
+        else:
+            assert "before" not in params
+            end = next(i for i, row in enumerate(rows) if row["id"] == params["cursor"])
+        limit = int(params["limit"])
+        seen.append(limit)
+        start = max(0, end - limit)
+        return httpx.Response(
+            200, json={"messages": rows[start:end], "has_more": bool(start), "next_cursor": rows[start]["id"] if start else None}
+        )
+
+    assert await _history(handler, asynchronous, before=before, page_size=2, max_items=maximum) == rows[::-1][:maximum]
+    assert seen == ([2, 1] if maximum == 3 else [2, 2, 2])
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"messages": []},
+        {"messages": [], "has_more": True, "next_cursor": None},
+        {"messages": [{"id": "bad"}], "has_more": False, "next_cursor": None},
+        {"messages": [], "has_more": 0, "next_cursor": None},
+        {"messages": [], "has_more": False, "next_cursor": "bad"},
+    ],
+)
+async def test_message_history_rejects_legacy_or_invalid_pages(asynchronous, payload):
+    with pytest.raises(ForgeHTTPError) as error:
+        await _history(lambda _: httpx.Response(200, json=payload, headers={"X-Request-ID": "page"}), asynchronous)
+    assert error.value.request_id == "page"
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_message_history_rejects_repeated_ids(asynchronous):
+    identity = "00000000-0000-4000-8000-000000000001"
+
+    def handler(_):
+        return httpx.Response(200, json={"messages": [{"id": identity}], "has_more": True, "next_cursor": identity})
+
+    with pytest.raises(ForgeHTTPError):
+        await _history(handler, asynchronous, max_items=2)
+
+
+@pytest.mark.parametrize("kwargs", [{"page_size": 201}, {"max_items": False}, {"cursor": "invalid"}, {"before": 42}, {"page_size": 0}])
+async def test_invalid_message_options_fail_before_request(kwargs):
+    with pytest.raises(ValueError):
+        await _history(lambda _: pytest.fail("invalid options reached server"), False, **kwargs)
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_message_cursor_resume_rejects_silent_legacy_fallback(asynchronous):
+    cursor = "00000000-0000-4000-8000-000000000001"
+
+    def handler(request):
+        assert request.url.params["cursor"] == cursor
+        return httpx.Response(200, json={"messages": []})
+
+    with pytest.raises(ForgeHTTPError, match="continuation"):
+        await _history(handler, asynchronous, cursor=cursor)
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_message_history_detects_overlap_beyond_anchor(asynchronous):
+    ids = [f"00000000-0000-4000-8000-{i:012d}" for i in range(3)]
+
+    def handler(request):
+        first = "cursor" not in request.url.params
+        rows = [{"id": ids[1 if first else 0]}, {"id": ids[2]}]
+        return httpx.Response(200, json={"messages": rows, "has_more": first, "next_cursor": ids[1] if first else None})
+
+    with pytest.raises(ForgeHTTPError, match="Repeated message"):
+        await _history(handler, asynchronous)

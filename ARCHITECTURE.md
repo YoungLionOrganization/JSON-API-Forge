@@ -1492,7 +1492,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 ### 19.7 Provide message history traversal in control-plane SDK
 
-**Implementation / acceptance:** Expose server-supported history cursor/before parameters and a bounded iterator; align with server contract.
+**Implementation / acceptance:** Expose server-supported history cursor/before parameters and a bounded iterator; align with server contract. **Verification evidence:** At 7426eac4430626d5135680b21feab7006043c892 the iterator was absent. With control_plane.py updated on Linux CPython 3.12.14, 32 tests in tests/test_python_control_plane.py passed, including sync and async MockTransport history. `python -m pytest -q contract-tests/test_against_main.py` passed against 1880f671c43fd9c8a95077b5d8e1fb6b383795eb (five messages across three pages and 410) and c1fa3cd6aaa6010fa49301638463dbfc789deac2 (legacy failure before yielding). Hosted CI pending.
 
 **Reported issue:** [#133](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/133) — [Python SDK][P2] Provide message history traversal in control-plane SDK. Issue priority [P2]; reproduce against current revision before implementation.
 

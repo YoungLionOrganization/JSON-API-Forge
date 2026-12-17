@@ -258,7 +258,7 @@ Dependencies: 1–6→7; 7→14/15; 5/6→9–11; 12→13→14→15; 3/4/6/7→1
   - [ ] 19.4 Qualify call start/ticket — [Architecture L1481–L1483](ARCHITECTURE.md#L1481-L1483)
   - [ ] 19.5 Construct same-origin call URL — [Architecture L1485–L1487](ARCHITECTURE.md#L1485-L1487)
   - [ ] 19.6 Document signaling and client limits — [Architecture L1489–L1491](ARCHITECTURE.md#L1489-L1491)
-  - [ ] 19.7 Provide message history traversal in control-plane SDK — [#133](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/133) — [Architecture L1493–L1511](ARCHITECTURE.md#L1493-L1511)
+  - [ ] 19.7 Provide message history traversal in control-plane SDK — locally verified, hosted CI pending — [#133](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/133) — [Architecture L1493–L1511](ARCHITECTURE.md#L1493-L1511)
 
 ### 20. Attachment upload and source identity (P0)
 

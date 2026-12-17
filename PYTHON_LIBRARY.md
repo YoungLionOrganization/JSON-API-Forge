@@ -25,6 +25,12 @@ Both clients require the v1 response fields from main. The exact `jfe_session_` 
 
 The synchronous client snapshots credentials and their revision together under a lock. No session lock is held during HTTP I/O. A late logout or authenticated 401 can clear only the session it used. Sharing a client still means sharing one active account. Use separate clients for independent users, require a thread-safe transport and finish all requests before closing. Keep async clients on one event loop.
 
+## Area message history
+
+Both control-plane clients accept `messages(area_id, limit=100, cursor=None, before=None)`. Each page lists up to 200 messages in chronological order. Pass either the previous page’s opaque `next_cursor` or a Python `datetime` for the exclusive initial timestamp bound. Timestamp boundaries can exclude ties. A stale or unavailable cursor raises `ForgeHTTPError` with status 410.
+
+Use `iter_messages(area_id, page_size=100, max_items=10_000)` with `for` or `async for` for newest-first history across pages. It accepts the same initial cursor or timestamp, follows only server cursors, retains one page plus seen IDs, and allows at most 100,000 items. Each nonfinal page must advance. Older servers support individual timestamp pages. Cursor requests and traversal fail with `ForgeHTTPError` when continuation metadata is absent.
+
 ## Cluster ownership
 
 Pass `max_attempts=3, total_timeout=5.0` to either cluster constructor or `AsyncForgeCluster.create` to allow up to three SDK attempts in five seconds per request. Both limits default to None. Endpoint retries count against the same cap and backoff consumes elapsed time. Shorter client deadlines still apply. Exhausted attempts give `ForgeClusterUnavailable` on eligible failover, while deadline expiry raises `ForgeDeadlineExceeded`. The same sync and cleanup limits described below apply. Custom client overrides must forward request keyword arguments to the SDK. Extra sends inside a custom transport are outside the attempt count.

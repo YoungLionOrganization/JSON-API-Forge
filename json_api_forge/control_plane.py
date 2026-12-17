@@ -6,6 +6,7 @@ import stat
 import tempfile
 from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from contextlib import asynccontextmanager, contextmanager
+from datetime import datetime
 from pathlib import Path
 from threading import RLock
 from typing import Any, BinaryIO
@@ -82,6 +83,62 @@ def _object_response(response: ForgeResponse[Any]) -> ForgeResponse[JsonObject]:
     if not isinstance(response.data, dict):
         raise ForgeHTTPError(response.status_code, "Editor control plane returned a non-object response", response.request_id)
     return response
+
+
+_MESSAGE_ID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
+
+
+def _message_params(limit: int, cursor: str | None, before: datetime | None) -> JsonObject:
+    if type(limit) is not int or not 1 <= limit <= 200:
+        raise ValueError("Message limit must be between 1 and 200")
+    if cursor is not None:
+        if before is not None or not isinstance(cursor, str) or not _MESSAGE_ID.fullmatch(cursor):
+            raise ValueError("Supply only a valid message cursor or before")
+        return {"limit": limit, "cursor": cursor}
+    if before is not None:
+        if not isinstance(before, datetime):
+            raise ValueError("before must be a datetime")
+        return {"limit": limit, "before": before.isoformat()}
+    return {"limit": limit}
+
+
+def _message_page(response: ForgeResponse[Any], limit: int, cursor: str | None) -> ForgeResponse[JsonObject]:
+    data = _object_response(response).data
+    if cursor is None and "has_more" not in data and "next_cursor" not in data:
+        return response
+    rows = data.get("messages")
+    if not isinstance(rows, list) or len(rows) > limit or any(not isinstance(row, dict) for row in rows):
+        raise ForgeHTTPError(response.status_code, "Invalid message page", response.request_id)
+    more = data.get("has_more")
+    if type(more) is not bool or "next_cursor" not in data or (more and not rows):
+        raise ForgeHTTPError(response.status_code, "Missing message continuation metadata", response.request_id)
+    ids = [row.get("id") for row in rows]
+    if any(not isinstance(key, str) or not _MESSAGE_ID.fullmatch(key) for key in ids) or cursor in ids or len(set(ids)) != len(ids):
+        raise ForgeHTTPError(response.status_code, "Invalid or repeated message ID", response.request_id)
+    if data["next_cursor"] != (ids[0] if more else None):
+        raise ForgeHTTPError(response.status_code, "Invalid message continuation", response.request_id)
+    return response
+
+
+class _MessageHistory:
+    def __init__(self, max_items: int, cursor: str | None):
+        if type(max_items) is not int or not 1 <= max_items <= 100_000:
+            raise ValueError("max_items must be between 1 and 100000")
+        self.remaining = max_items
+        self.cursor = cursor
+        self.seen = {cursor} if cursor is not None else set()
+
+    def consume(self, page: ForgeResponse[JsonObject]) -> Iterator[JsonObject]:
+        if "has_more" not in page.data:
+            raise ForgeHTTPError(page.status_code, "Server does not support cursor history", page.request_id)
+        rows = page.data["messages"]
+        for row in rows:
+            if row["id"] in self.seen:
+                raise ForgeHTTPError(page.status_code, "Repeated message in history", page.request_id)
+            self.seen.add(row["id"])
+        self.remaining -= len(rows)
+        self.cursor = page.data["next_cursor"]
+        return reversed(rows)
 
 
 def _atomic_save(target: str | os.PathLike[str], content: bytes) -> Path:
@@ -475,8 +532,26 @@ class EditorControlPlaneClient(_ControlPlaneBase):
     def create_area(self, values: Mapping[str, Any]) -> ForgeResponse[JsonObject]:
         return _object_response(self._request("POST", _control_path("areas"), json_body=dict(values)))
 
-    def messages(self, area_id: str, *, limit: int = 100) -> ForgeResponse[JsonObject]:
-        return _object_response(self._request("GET", _control_path("areas", area_id, "messages"), params={"limit": limit}))
+    def messages(
+        self, area_id: str, *, limit: int = 100, cursor: str | None = None, before: datetime | None = None
+    ) -> ForgeResponse[JsonObject]:
+        params = _message_params(limit, cursor, before)
+        response = self._request("GET", _control_path("areas", area_id, "messages"), params=params)
+        return _message_page(response, limit, cursor)
+
+    def iter_messages(
+        self, area_id: str, *, page_size: int = 100, max_items: int = 10_000, cursor: str | None = None, before: datetime | None = None
+    ) -> Iterator[JsonObject]:
+        """Yield newest messages first across cursor pages, up to max_items."""
+        _message_params(page_size, cursor, before)
+        history = _MessageHistory(max_items, cursor)
+        while history.remaining:
+            page = self.messages(area_id, limit=min(page_size, history.remaining), cursor=history.cursor, before=before)
+            yield from history.consume(page)
+            if history.cursor is None:
+                return
+            before = None
+            del page
 
     def post_message(self, area_id: str, body: str, *, announcement: bool = False) -> ForgeResponse[JsonObject]:
         return _object_response(
@@ -756,8 +831,27 @@ class AsyncEditorControlPlaneClient(_ControlPlaneBase):
     async def create_area(self, values: Mapping[str, Any]) -> ForgeResponse[JsonObject]:
         return _object_response(await self._request("POST", _control_path("areas"), json_body=dict(values)))
 
-    async def messages(self, area_id: str, *, limit: int = 100) -> ForgeResponse[JsonObject]:
-        return _object_response(await self._request("GET", _control_path("areas", area_id, "messages"), params={"limit": limit}))
+    async def messages(
+        self, area_id: str, *, limit: int = 100, cursor: str | None = None, before: datetime | None = None
+    ) -> ForgeResponse[JsonObject]:
+        params = _message_params(limit, cursor, before)
+        response = await self._request("GET", _control_path("areas", area_id, "messages"), params=params)
+        return _message_page(response, limit, cursor)
+
+    async def iter_messages(
+        self, area_id: str, *, page_size: int = 100, max_items: int = 10_000, cursor: str | None = None, before: datetime | None = None
+    ) -> AsyncIterator[JsonObject]:
+        """Yield newest messages first across cursor pages, up to max_items."""
+        _message_params(page_size, cursor, before)
+        history = _MessageHistory(max_items, cursor)
+        while history.remaining:
+            page = await self.messages(area_id, limit=min(page_size, history.remaining), cursor=history.cursor, before=before)
+            for row in history.consume(page):
+                yield row
+            if history.cursor is None:
+                return
+            before = None
+            del page
 
     async def post_message(
         self,
