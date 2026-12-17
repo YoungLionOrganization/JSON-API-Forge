@@ -907,12 +907,13 @@ void ApiClient::createRole(const QString &name, int rank, const QJsonArray &perm
                      {QStringLiteral("database_allow"), databaseAllow}});
 }
 
-void ApiClient::updateMember(const QString &userId, const QJsonArray &memberships, bool active)
+void ApiClient::updateMember(const QString &userId, const QJsonArray &memberships, bool active,
+                             const QString &expectedRevision)
 {
+    QJsonObject body{{QStringLiteral("memberships"), memberships}, {QStringLiteral("active"), active}};
+    if (!expectedRevision.isEmpty()) { body.insert(QStringLiteral("expected_revision"), expectedRevision); }
     send(QStringLiteral("team-member-update"), QNetworkAccessManager::PutOperation,
-         {QStringLiteral("members"), userId},
-         QJsonObject{{QStringLiteral("memberships"), memberships},
-                     {QStringLiteral("active"), active}});
+         {QStringLiteral("members"), userId}, body);
 }
 
 void ApiClient::createInvitation(const QString &roleId, const QString &project, int expiresHours)

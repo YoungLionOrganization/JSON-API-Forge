@@ -60,7 +60,8 @@ public:
     void createRole(const QString &name, int rank, const QJsonArray &permissions,
                     const QJsonArray &documentAllow, const QJsonArray &documentDeny,
                     const QJsonArray &databaseAllow);
-    void updateMember(const QString &userId, const QJsonArray &memberships, bool active);
+    void updateMember(const QString &userId, const QJsonArray &memberships, bool active,
+                      const QString &expectedRevision = {});
     void createInvitation(const QString &roleId, const QString &project, int expiresHours);
     void fetchAreas(const QString &project);
     void createArea(const QString &project, const QString &name, const QString &description,

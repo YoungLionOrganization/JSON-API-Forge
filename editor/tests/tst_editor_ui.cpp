@@ -190,6 +190,7 @@ private slots:
     void workerRefreshRespectsPermissionsAndGlobalScope();
     void failedMessagePreservesDraftAndPreventsDuplicatePosts();
     void workspaceIgnoresStaleResponsesAndKeepsAreaDrafts();
+    void memberRevisionConflict();
     void olderMessagePages();
     void messageSnapshotCannotOverwriteReturnedSpace_data();
     void messageSnapshotCannotOverwriteReturnedSpace();
@@ -1118,6 +1119,50 @@ void EditorUiTests::workspaceIgnoresStaleResponsesAndKeepsAreaDrafts()
     QCOMPARE(team.findChild<QTreeWidget *>(QStringLiteral("noteList"))->topLevelItemCount(), 0);
     deliver(api, QStringLiteral("team-attachments:alpha"), QJsonObject{{QStringLiteral("attachments"), QJsonArray{QJsonObject{}}}});
     QCOMPARE(team.findChild<QTreeWidget *>(QStringLiteral("attachmentList"))->topLevelItemCount(), 0);
+}
+
+void EditorUiTests::memberRevisionConflict()
+{
+    WorkspaceServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    QList<QJsonObject> writes;
+    int refreshes = 0;
+    server.respond = [&](const QByteArray &request) {
+        if (request.startsWith("PUT /__forge/editor/v1/members/worker ")) {
+            writes.append(QJsonDocument::fromJson(request.mid(request.indexOf("\r\n\r\n") + 4)).object());
+            return WorkspaceServer::Response{QByteArray(R"({"detail":"Changed"})"), QByteArray("409 Conflict")};
+        }
+        if (request.startsWith("GET /__forge/editor/v1/members ")) { ++refreshes; }
+        return WorkspaceServer::Response{};
+    };
+    ApiClient api;
+    QString error;
+    QVERIFY(api.configure(server.url(), TestSession, true, &error));
+    TeamWorkspace team(&api);
+    team.setCapabilities(capabilities({QStringLiteral("members.read"), QStringLiteral("members.manage")}));
+    const QString revision(64, u'a');
+    const QJsonObject worker{{QStringLiteral("id"), QStringLiteral("worker")},
+                             {QStringLiteral("display_name"), QStringLiteral("Worker")},
+                             {QStringLiteral("membership_revision"), revision}};
+    deliver(api, QStringLiteral("team-members"), {{QStringLiteral("members"), QJsonArray{worker}}});
+    QTreeWidgetItem *row = nullptr;
+    for (auto *tree : team.findChildren<QTreeWidget *>()) {
+        const auto matches = tree->findItems(QStringLiteral("Worker"), Qt::MatchExactly);
+        if (!matches.isEmpty()) { row = matches.first(); break; }
+    }
+    QVERIFY(row);
+    row->treeWidget()->setCurrentItem(row);
+    QTimer::singleShot(0, &team, [] {
+        if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget())) { dialog->accept(); }
+    });
+    QVERIFY(QMetaObject::invokeMethod(&team, "manageMember"));
+    QVERIFY(waitUntil([&] { return !writes.isEmpty(); }));
+    QCOMPARE(writes.first().value(QStringLiteral("expected_revision")).toString(), revision);
+    QVERIFY(waitUntil([&] { return refreshes > 0; }));
+    QCOMPARE(writes.size(), 1);
+    api.updateMember(QStringLiteral("worker"), {}, true);
+    QVERIFY(waitUntil([&] { return writes.size() == 2; }));
+    QVERIFY(!writes.last().contains(QStringLiteral("expected_revision")));
 }
 
 void EditorUiTests::olderMessagePages()

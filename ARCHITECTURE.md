@@ -1113,7 +1113,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 ### 14.3 Update memberships transactionally
 
-**Implementation / acceptance:** Replace scoped membership set/active state through one server request; show conflict/denial and refresh after committed outcome.
+**Implementation / acceptance:** Replace scoped memberships and active state in one request. Include the selected membership_revision as expected_revision when supplied. Omit it for legacy servers. Show conflicts and denials, refresh after success or HTTP 409 and never replay a conflicting write.
 
 ### 14.4 Protect invitation lifecycle
 

@@ -69,7 +69,7 @@ Open **Integrations → Team Workspace** for the server-backed operational conso
 
 - edit the signed-in member profile;
 - create lower-ranked roles from explicit permissions and document/database patterns;
-- replace worker memberships, project scopes and active status in one server transaction;
+- replace worker memberships, project scopes and active status in one server transaction. When the server provides a membership revision, a conflicting save refreshes the member list for review without resubmitting changes;
 - use open or restricted project spaces, chat, scoped notes and policy-filtered file sharing. **Older** loads earlier messages on servers with cursor support. **Latest** returns to live chat. The view keeps up to 600 messages and pauses live updates when older history fills the window;
 - browse only runtime-declared database resources and only the fields allowed by Forge policy;
 - start audio/video rooms through one-time WebRTC tickets and inspect the append-only security audit.

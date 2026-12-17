@@ -11,6 +11,7 @@
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QDialog>
+#include <QRegularExpression>
 #include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -1126,6 +1127,12 @@ void TeamWorkspace::manageMember()
         emit statusMessage(QStringLiteral("The founder account is protected and cannot be reassigned or disabled."));
         return;
     }
+    const auto revision = member.value(QStringLiteral("membership_revision"));
+    static const QRegularExpression pattern(QStringLiteral(R"(\A[0-9a-f]{64}\z)"));
+    if (!revision.isUndefined() && !pattern.match(revision.toString()).hasMatch()) {
+        emit statusMessage(tr("The membership revision is invalid. Refresh the member list before editing."));
+        return;
+    }
     QDialog dialog(this);
     dialog.setWindowTitle(QStringLiteral("Manage @%1").arg(member.value(QStringLiteral("username")).toString()));
     ForgeEditorUi::resizeToFit(&dialog, QSize(660, 480));
@@ -1203,7 +1210,7 @@ void TeamWorkspace::manageMember()
         values.append(QJsonObject{{QStringLiteral("role_id"), item->data(0, IdRole).toString()},
                                   {QStringLiteral("project"), item->text(1)}});
     }
-    m_api->updateMember(member.value(QStringLiteral("id")).toString(), values, active->isChecked());
+    m_api->updateMember(member.value(QStringLiteral("id")).toString(), values, active->isChecked(), revision.toString());
 }
 
 void TeamWorkspace::createInvitation()
@@ -1722,6 +1729,14 @@ bool TeamWorkspace::acceptsWorkspaceOperation(const QString &operation) const
 void TeamWorkspace::handleError(const QString &operation, int statusCode, const QString &message)
 {
     if (!acceptsWorkspaceOperation(operation)) { return; }
+    if (operation == QStringLiteral("team-member-update") && statusCode == 409) {
+        const auto conflict = tr("Member changes were not saved. Review the refreshed memberships before trying again.");
+        m_feedback->setText(conflict);
+        m_feedback->show();
+        emit statusMessage(conflict);
+        if (permits(QStringLiteral("members.read"))) { m_api->fetchMembers(); }
+        return;
+    }
     if (operation.startsWith(QStringLiteral("team-attachment-"))) {
         m_transferBusy = false;
         m_pendingUploadArea.clear();
