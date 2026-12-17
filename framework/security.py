@@ -89,13 +89,13 @@ async def _fetch_jwks(
     )
     now = time.monotonic()
     cached = _jwks_cache.get(cache_key)
-    if cached and cached[0] > now and (not force_refresh or now - _jwks_refreshed.get(cache_key, 0) < refresh_interval):
+    if cached and cached[0] + ttl > now and (not force_refresh or now - _jwks_refreshed.get(cache_key, 0) < refresh_interval):
         return cached[1]
     lock = _jwks_locks.setdefault(cache_key, asyncio.Lock())
     async with lock:
         cached = _jwks_cache.get(cache_key)
         now = time.monotonic()
-        if cached and cached[0] > now and (not force_refresh or now - _jwks_refreshed.get(cache_key, 0) < refresh_interval):
+        if cached and cached[0] + ttl > now and (not force_refresh or now - _jwks_refreshed.get(cache_key, 0) < refresh_interval):
             return cached[1]
         last_attempt = _jwks_refreshed.get(cache_key)
         if last_attempt is not None and now - last_attempt < refresh_interval:
@@ -133,7 +133,7 @@ async def _fetch_jwks(
         ):
             raise HTTPException(status_code=503, detail="JWT signing key endpoint returned invalid JWKS")
         _jwks_refreshed[cache_key] = time.monotonic()
-        _jwks_cache[cache_key] = (_jwks_refreshed[cache_key] + ttl, data)
+        _jwks_cache[cache_key] = (_jwks_refreshed[cache_key], data)
         return data
 
 

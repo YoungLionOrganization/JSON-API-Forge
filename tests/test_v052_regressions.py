@@ -421,3 +421,49 @@ async def test_readiness_waiter_cancellation_and_shutdown():
     await asyncio.gather(next_batch, return_exceptions=True)
     assert next_batch.cancelled()
     assert len(calls) == len(finished) == 2
+
+
+def test_jwks_shared_endpoint_enforces_each_callers_ttl(monkeypatch):
+    import httpx
+
+    import framework.security as security
+
+    now = 100.0
+    calls = []
+
+    class Client:
+        def __init__(self, **kwargs):
+            pass
+
+        async def request(self, *args, **kwargs):
+            calls.append(now)
+            await asyncio.sleep(0)
+            if len(calls) == 2:
+                raise httpx.ConnectError("offline")
+            return SimpleNamespace(json=lambda: {"keys": [{"kid": "old" if len(calls) == 1 else "new"}]})
+
+        async def close(self):
+            pass
+
+    monkeypatch.setattr(security, "ResilientHTTPClient", Client)
+    monkeypatch.setattr(security, "time", SimpleNamespace(monotonic=lambda: now))
+    for name in ("_jwks_cache", "_jwks_refreshed", "_jwks_locks"):
+        monkeypatch.setattr(security, name, {})
+
+    async def run():
+        nonlocal now
+
+        async def fetch(ttl):
+            return (await security._get_jwks("https://shared.test/jwks", ttl=ttl, timeout=1))["keys"][0]["kid"]
+
+        assert await fetch(600) == "old"
+        now += 30
+        expired = await asyncio.gather(*(fetch(30) for _ in range(20)), return_exceptions=True)
+        assert all(isinstance(error, HTTPException) and error.status_code == 503 for error in expired)
+        assert await fetch(600) == "old"
+        now += 5
+        assert await asyncio.gather(*(fetch(30) for _ in range(20))) == ["new"] * 20
+        assert await fetch(600) == "new"
+        assert calls == [100.0, 130.0, 135.0]
+
+    asyncio.run(run())
