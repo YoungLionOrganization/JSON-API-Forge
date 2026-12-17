@@ -342,6 +342,11 @@ def _scope_pattern_within(pattern: str, parent_patterns: tuple[str, ...]) -> boo
     return any(fnmatch.fnmatchcase(pattern, parent) for parent in parent_patterns)
 
 
+def _membership_revision(user_id: str, active: bool, memberships) -> str:
+    scopes = sorted((item["role_id"], item["project"], item["rank"]) for item in memberships)
+    return hashlib.sha256(json.dumps([user_id, active, scopes]).encode()).hexdigest()
+
+
 def _role_fingerprint(role: dict[str, Any]) -> str:
     governed = {
         "id": str(role["id"]),
@@ -1083,11 +1088,14 @@ class EditorIdentityStore:
                 "active": row["active"],
                 "is_founder": row["is_founder"],
                 "memberships": by_user.get(row["id"], []),
+                "membership_revision": _membership_revision(row["id"], row["active"], by_user.get(row["id"], [])),
             }
             for row in users
         ]
 
-    async def replace_memberships(self, caller: EditorAccess, user_id: str, memberships: list[dict[str, str]], *, active: bool) -> None:
+    async def replace_memberships(
+        self, caller: EditorAccess, user_id: str, memberships: list[dict[str, str]], *, active: bool, expected_revision: str | None = None
+    ) -> None:
         if len(memberships) > 64:
             raise HTTPException(status_code=422, detail="A member cannot have more than 64 scoped memberships")
         requested: list[tuple[str, str]] = []
@@ -1100,6 +1108,9 @@ class EditorIdentityStore:
         requested = list(dict.fromkeys(requested))
         now = _now()
         async with self.engine.begin() as connection:
+            if connection.dialect.name == "sqlite":
+                # SQLite ignores FOR UPDATE. Acquire its writer lock before reading the snapshot.
+                await connection.execute(update(editor_users).where(editor_users.c.id == user_id).values(active=editor_users.c.active))
             target = (
                 (await connection.execute(select(editor_users).where(editor_users.c.id == user_id).with_for_update())).mappings().first()
             )
@@ -1135,17 +1146,20 @@ class EditorIdentityStore:
             current_roles = (
                 (
                     await connection.execute(
-                        select(editor_roles.c.rank)
+                        select(editor_roles.c.rank, editor_memberships.c.role_id, editor_memberships.c.project)
                         .join(editor_memberships, editor_memberships.c.role_id == editor_roles.c.id)
                         .where(editor_memberships.c.user_id == user_id)
                         .with_for_update()
                     )
                 )
-                .scalars()
+                .mappings()
                 .all()
             )
-            if max((int(rank) for rank in current_roles), default=0) >= caller.rank or target_rank >= caller.rank:
+            if max((int(row["rank"]) for row in current_roles), default=0) >= caller.rank or target_rank >= caller.rank:
                 raise HTTPException(status_code=403, detail="Member rank is outside the caller's authority")
+
+            if expected_revision is not None and expected_revision != _membership_revision(user_id, target["active"], current_roles):
+                raise HTTPException(status_code=409, detail="Membership changed. Reload the member before editing.")
 
             await connection.execute(delete(editor_memberships).where(editor_memberships.c.user_id == user_id))
             for item in normalized:

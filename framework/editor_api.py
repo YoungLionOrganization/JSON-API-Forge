@@ -127,6 +127,7 @@ class InvitationCreate(EditorModel):
 
 
 class MemberUpdate(EditorModel):
+    expected_revision: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     memberships: list[dict[str, str]] = Field(max_length=32)
     active: bool = True
 
@@ -935,7 +936,9 @@ def register_editor_api(
     async def update_member(user_id: str, payload: MemberUpdate, request: Request):
         access = await access_for(request, "members.manage")
         await throttle(access, "members.write", limit=30)
-        await store_for(request).replace_memberships(access, user_id, payload.memberships, active=payload.active)
+        await store_for(request).replace_memberships(
+            access, user_id, payload.memberships, active=payload.active, expected_revision=payload.expected_revision
+        )
         await store_for(request).audit(
             access.principal,
             "member.update",

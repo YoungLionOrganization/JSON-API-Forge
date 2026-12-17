@@ -100,3 +100,13 @@ checks current membership. A missing or foreign anchor returns 410. Refresh
 the latest page before continuing. The legacy exclusive timestamp filter
 `before` remains supported. Combining it with `cursor` returns 422.
 Paging uses live data and provides no snapshot guarantee.
+
+### Concurrent member changes
+
+Each record from `GET /__forge/editor/v1/members` contains a `membership_revision`
+for that member's active state, assigned roles, ranks and project scopes.
+Send that value as `expected_revision` in the JSON body of
+`PUT /__forge/editor/v1/members/{user_id}`. On HTTP 409 reload the member and
+review the intervening changes before submitting again. Legacy requests that
+omit the revision remain unconditional. Updates still require management
+permission and must satisfy rank and delegation rules.

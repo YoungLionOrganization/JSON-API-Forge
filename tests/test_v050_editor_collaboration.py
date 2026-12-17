@@ -490,3 +490,64 @@ def test_history_cursor_pages_identical_timestamps_and_is_scoped_to_room(tmp_pat
         assert client.get(path, headers=headers, params={"cursor": "invalid"}).status_code == 422
         assert client.get(path, headers=headers, params={"cursor": ids[0], "before": before}).status_code == 422
         assert client.get(path, params={"cursor": ids[0]}).status_code == 401
+
+
+def _register_worker(client, headers):
+    invitation = client.post(
+        "/__forge/editor/v1/invitations",
+        headers=headers,
+        json={"memberships": [{"role_id": "00000000-0000-0000-0000-000000000003", "project": "Notes"}]},
+    )
+    assert invitation.status_code == 201
+    response = client.post(
+        "/__forge/editor/v1/auth/register",
+        json={
+            "invitation": invitation.json()["invitation"],
+            "username": "worker.one",
+            "password": "Copper falcon maps quiet valleys 84!",
+            "display_name": "Worker One",
+        },
+    )
+    assert response.status_code == 201
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+def test_concurrent_membership_edits_reject_stale_snapshot(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    app, _ = _account_app(tmp_path)
+    with TestClient(app) as client:
+        headers = {"Authorization": f"Bearer {_founder(client)}"}
+        worker = _register_worker(client, headers)
+        path = "/__forge/editor/v1/members"
+
+        def member():
+            return next(m for m in client.get(path, headers=headers).json()["members"] if m["username"] == "worker.one")
+
+        original = member()
+        revision = original["membership_revision"]
+        assert len(revision) == 64 and revision == member()["membership_revision"]
+        target = f"{path}/{original['id']}"
+        gate = Barrier(2)
+
+        def change(project):
+            payload = {
+                "memberships": [{"role_id": original["memberships"][0]["role_id"], "project": project}],
+                "expected_revision": revision,
+            }
+            gate.wait(timeout=5)
+            return client.put(target, headers=headers, json=payload).status_code, project
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = sorted(pool.map(change, ["First", "Second"]))
+        assert [r[0] for r in results] == [204, 409]
+        current = member()
+        assert [m["project"] for m in current["memberships"]] == [results[0][1]]
+        assert current["membership_revision"] != revision
+        stale = {"memberships": [], "active": False, "expected_revision": revision}
+        assert client.put(target, headers=headers, json=stale).status_code == 409
+        assert client.get("/__forge/editor/v1/capabilities", headers=worker).status_code == 200
+        assert client.put(target, headers=headers, json={**stale, "expected_revision": "bad"}).status_code == 422
+        assert client.put(target, headers=headers, json={"memberships": [], "active": False}).status_code == 204
+        assert client.get("/__forge/editor/v1/capabilities", headers=worker).status_code == 401
