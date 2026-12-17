@@ -88,6 +88,15 @@ def _object_response(response: ForgeResponse[Any]) -> ForgeResponse[JsonObject]:
 _MESSAGE_ID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 
 
+def _member_payload(memberships: Sequence[Mapping[str, str]], active: bool, expected_revision: str | None) -> JsonObject:
+    payload: JsonObject = {"memberships": [dict(value) for value in memberships], "active": active}
+    if expected_revision is not None:
+        if not isinstance(expected_revision, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_revision):
+            raise ValueError("expected_revision must contain 64 lowercase hexadecimal characters")
+        payload["expected_revision"] = expected_revision
+    return payload
+
+
 def _message_params(limit: int, cursor: str | None, before: datetime | None) -> JsonObject:
     if type(limit) is not int or not 1 <= limit <= 200:
         raise ValueError("Message limit must be between 1 and 200")
@@ -504,11 +513,12 @@ class EditorControlPlaneClient(_ControlPlaneBase):
         memberships: Sequence[Mapping[str, str]],
         *,
         active: bool = True,
+        expected_revision: str | None = None,
     ) -> ForgeResponse[Any]:
         return self._request(
             "PUT",
             _control_path("members", user_id),
-            json_body={"memberships": [dict(value) for value in memberships], "active": active},
+            json_body=_member_payload(memberships, active, expected_revision),
             expect_json=False,
         )
 
@@ -803,11 +813,12 @@ class AsyncEditorControlPlaneClient(_ControlPlaneBase):
         memberships: Sequence[Mapping[str, str]],
         *,
         active: bool = True,
+        expected_revision: str | None = None,
     ) -> ForgeResponse[Any]:
         return await self._request(
             "PUT",
             _control_path("members", user_id),
-            json_body={"memberships": [dict(value) for value in memberships], "active": active},
+            json_body=_member_payload(memberships, active, expected_revision),
             expect_json=False,
         )
 

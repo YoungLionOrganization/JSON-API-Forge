@@ -25,6 +25,10 @@ Both clients require the v1 response fields from main. The exact `jfe_session_` 
 
 The synchronous client snapshots credentials and their revision together under a lock. No session lock is held during HTTP I/O. A late logout or authenticated 401 can clear only the session it used. Sharing a client still means sharing one active account. Use separate clients for independent users, require a thread-safe transport and finish all requests before closing. Keep async clients on one event loop.
 
+## Membership revisions
+
+For both control-plane clients, read the target member’s `membership_revision` from `members()` and pass it to `update_member(user_id, memberships, active=active, expected_revision=revision)`. The revision covers membership assignments and active status. HTTP 409 raises `ForgeHTTPError`. Fetch the latest member and reconcile changes before submitting another update. Omitting the revision preserves the unconditional request format used by older servers. If the server does not supply a revision, callers that require conflict detection should decline the update.
+
 ## Area message history
 
 Both control-plane clients accept `messages(area_id, limit=100, cursor=None, before=None)`. Each page lists up to 200 messages in chronological order. Pass either the previous page’s opaque `next_cursor` or a Python `datetime` for the exclusive initial timestamp bound. Timestamp boundaries can exclude ties. A stale or unavailable cursor raises `ForgeHTTPError` with status 410.

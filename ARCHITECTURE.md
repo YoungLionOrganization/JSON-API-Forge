@@ -1440,7 +1440,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 ### 18.2 Qualify roles and membership APIs
 
-**Implementation / acceptance:** Ranks, permissions, allow/deny/document/database scopes and memberships payload fidelity; server delegation authoritative.
+**Implementation / acceptance:** Ranks, permissions, allow/deny/document/database scopes and memberships payload fidelity; server delegation authoritative. **Verification evidence:** Partial for #80 at 0dd2830b56fe6afae5a9d42fe40bb5e8ddd7b986 plus control_plane.py. Both clients rejected the new keyword before implementation. Linux Python 3.12.14 passed 34 tests in tests/test_python_control_plane.py including optional revision validation and 409 propagation. `python -m pytest -q contract-tests/test_against_main.py` passed against 22f1235d15afcb7027e7f4d791f61c02f9dbd060 with a 204 then stale 409, and against c1fa3cd6aaa6010fa49301638463dbfc789deac2 without revisions.
 
 ### 18.3 Qualify invitation creation
 

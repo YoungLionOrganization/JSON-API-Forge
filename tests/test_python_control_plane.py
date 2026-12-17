@@ -435,3 +435,48 @@ async def test_message_history_detects_overlap_beyond_anchor(asynchronous):
 
     with pytest.raises(ForgeHTTPError, match="Repeated message"):
         await _history(handler, asynchronous)
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_member_update_optional_revision_and_conflict(asynchronous):
+    import json
+
+    revision = "7b" * 32
+    memberships = [{"role_id": "reader", "project": "Notes"}]
+    calls = []
+
+    def handler(request):
+        assert request.method == "PUT" and request.url.path == "/__forge/editor/v1/members/worker"
+        body = json.loads(request.content)
+        calls.append(body)
+        if "expected_revision" in body:
+            return httpx.Response(409, json={"detail": "stale"}, headers={"X-Request-ID": "conflict"})
+        return httpx.Response(204)
+
+    transport = httpx.MockTransport(handler)
+
+    async def exercise(client):
+        client.set_session_token(SESSION)
+
+        async def update(**kwargs):
+            result = client.update_member("worker", memberships, active=False, **kwargs)
+            return await result if asynchronous else result
+
+        assert (await update()).status_code == 204
+        with pytest.raises(ForgeHTTPError) as error:
+            await update(expected_revision=revision)
+        assert (error.value.status_code, error.value.request_id) == (409, "conflict")
+        assert client.has_session
+        for invalid in (False, 5, "", "a" * 63, "A" * 64, "a" * 64 + "\n"):
+            with pytest.raises(ValueError, match="expected_revision"):
+                await update(expected_revision=invalid)
+
+    if asynchronous:
+        async with AsyncEditorControlPlaneClient("https://forge.test", transport=transport) as client:
+            await exercise(client)
+    else:
+        with EditorControlPlaneClient("https://forge.test", transport=transport) as client:
+            await exercise(client)
+
+    original = {"memberships": memberships, "active": False}
+    assert calls == [original, {**original, "expected_revision": revision}]

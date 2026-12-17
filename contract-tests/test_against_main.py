@@ -84,6 +84,18 @@ def test_python_sdk_against_main_control_plane(tmp_path: Path) -> None:
                 capabilities = (await control.capabilities()).data
                 assert "roles.manage" in capabilities["permission_catalog"]
                 assert capabilities["call_client_revision"] == 2
+                if "membership_revision" in (await control.members()).data["members"][0]:
+                    assignment = {"role_id": "00000000-0000-0000-0000-000000000003", "project": "Notes"}
+                    invite = await control.create_invitation([assignment])
+                    async with AsyncEditorControlPlaneClient("http://localhost", allow_insecure_http=True, transport=transport) as worker:
+                        await worker.register(invite.data["invitation"], "sdk.worker", "Copper falcon maps quiet valleys 84!", "Worker")
+                        member = next(m for m in (await control.members()).data["members"] if m["username"] == "sdk.worker")
+                        revision = member["membership_revision"]
+                        updated = await control.update_member(member["id"], [], expected_revision=revision)
+                        assert updated.status_code == 204
+                        with pytest.raises(ForgeHTTPError) as conflict:
+                            await control.update_member(member["id"], [assignment], expected_revision=revision)
+                        assert conflict.value.status_code == 409
                 area = await control.create_area({"project": "Notes", "name": "SDK project area", "visibility": "open"})
                 assert (await control.post_message(area.data["id"], "Control-plane integration is online")).status_code == 201
                 room = area.data["id"]
