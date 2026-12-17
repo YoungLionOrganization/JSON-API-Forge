@@ -110,3 +110,9 @@ Send that value as `expected_revision` in the JSON body of
 review the intervening changes before submitting again. Legacy requests that
 omit the revision remain unconditional. Updates still require management
 permission and must satisfy rank and delegation rules.
+
+### Active account sessions
+
+Use `GET /__forge/editor/v1/auth/sessions` with a bearer session to list your active sessions, newest first. Each item in `sessions` has an opaque `id`, `user_id`, a `current` flag, and UTC timestamps for creation, last activity (updated at most once per minute), absolute expiry and idle expiry. The response disables caching. Use `limit` (1–200, default 50), `offset` (0–1,000,000) and `has_more`. Refresh before making a selection if sessions changed while paging.
+
+Send `DELETE /__forge/editor/v1/auth/sessions/{id}` to revoke that session, including the current one. Success returns 204 and records a `session.revoke` audit event against the account. Subsequent authentication with that session fails. Missing, expired, already revoked and out-of-scope IDs return 404. The Founder can pass the same `user_id` query parameter to both operations to manage another account. Other accounts receive 403 for cross-account requests. Legacy token access is excluded.

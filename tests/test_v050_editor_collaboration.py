@@ -551,3 +551,49 @@ def test_concurrent_membership_edits_reject_stale_snapshot(tmp_path):
         assert client.put(target, headers=headers, json={**stale, "expected_revision": "bad"}).status_code == 422
         assert client.put(target, headers=headers, json={"memberships": [], "active": False}).status_code == 204
         assert client.get("/__forge/editor/v1/capabilities", headers=worker).status_code == 401
+
+
+def test_session_inventory_selective_revocation_and_account_isolation(tmp_path):
+    app, _ = _account_app(tmp_path)
+    path = "/__forge/editor/v1/auth/sessions"
+    with TestClient(app) as client:
+        first = _founder(client)
+        owner = {"Authorization": f"Bearer {first}"}
+        worker = _register_worker(client, owner)
+        second = client.post(
+            "/__forge/editor/v1/auth/login", json={"username": "founder", "password": "Granite river orbits seven moons 42!"}
+        ).json()["access_token"]
+        alternate = {"Authorization": f"Bearer {second}"}
+        inventory = client.get(path, headers=owner)
+        assert inventory.status_code == 200
+        assert inventory.headers["cache-control"] == "no-store"
+        assert client.get(path).status_code == 401
+        for token in (first, second):
+            assert token not in inventory.text and hashlib.sha256(token.encode()).hexdigest() not in inventory.text
+        sessions = inventory.json()["sessions"]
+        assert len(sessions) == 2
+        current, other = sorted(sessions, key=lambda s: not s["current"])
+        assert current["current"] and not other["current"]
+        assert "user_agent_hash" not in inventory.text
+        assert client.get(path, headers=owner, params={"limit": 1}).json()["has_more"]
+        assert client.get(path, headers=owner, params={"limit": 0}).status_code == 422
+        assert client.get(path, headers=worker, params={"user_id": current["user_id"]}).status_code == 403
+        target = f"{path}/{other['id']}"
+        assert client.delete(target, headers=worker).status_code == 404
+        assert client.get(path, headers=alternate).status_code == 200
+        assert client.delete(target, headers=owner).status_code == 204
+        assert client.get(path, headers=alternate).status_code == 401
+        assert client.delete(target, headers=owner).status_code == 404
+        assert client.get(path, headers=owner).json()["sessions"] == [current]
+        own = client.get(path, headers=worker).json()["sessions"][0]
+        scope = {"user_id": own["user_id"]}
+        listed = client.get(path, headers=owner, params=scope).json()["sessions"]
+        assert listed[0]["id"] == own["id"] and not listed[0]["current"]
+        assert client.delete(f"{path}/{own['id']}", headers=owner, params=scope).status_code == 204
+        assert client.get(path, headers=worker).status_code == 401
+        events = client.get("/__forge/editor/v1/audit", headers=owner).json()["events"]
+        revocations = [e for e in events if e["action"] == "session.revoke"]
+        assert sorted(e["target"] for e in revocations) == sorted([current["user_id"], own["user_id"]])
+        assert other["id"] not in str(revocations)
+        assert client.delete(f"{path}/{current['id']}", headers=owner).status_code == 204
+        assert client.get(path, headers=owner).status_code == 401

@@ -822,6 +822,20 @@ def register_editor_api(
             "profile": await store.profile(principal.user_id),
         }
 
+    @router.get("/auth/sessions")
+    async def sessions(request: Request, response: Response, user_id: str | None = None, limit: int = 50, offset: int = 0):
+        principal = await principal_for(request)
+        if not 1 <= limit <= 200 or not 0 <= offset <= 1_000_000:
+            raise HTTPException(422, "Invalid session page")
+        response.headers["Cache-Control"] = "no-store"
+        return await store_for(request).list_sessions(principal, user_id, limit, offset)
+
+    @router.delete("/auth/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+    async def revoke_session(request: Request, session_id: str, user_id: str | None = None):
+        principal = await principal_for(request)
+        await store_for(request).revoke_session(principal, user_id, session_id, request_id(request))
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
     @router.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
     async def logout(request: Request):
         principal = await principal_for(request)

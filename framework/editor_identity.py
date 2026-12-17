@@ -728,6 +728,80 @@ class EditorIdentityStore:
                 )
         return EditorPrincipal(row["user_id"], row["username"], row["display_name"], bool(row["is_founder"]), digest)
 
+    @staticmethod
+    def _live_sessions(principal: EditorPrincipal, user_id: str | None):
+        if principal.legacy or not principal.session_hash:
+            raise HTTPException(403, "An account session is required")
+        if user_id is not None and user_id != principal.user_id and not principal.is_founder:
+            raise HTTPException(403, "Only the Founder can manage another account's sessions")
+        now = _now()
+        return (
+            editor_sessions.c.user_id == (principal.user_id if user_id is None else user_id),
+            editor_sessions.c.revoked.is_(False),
+            editor_sessions.c.expires_at > now,
+            editor_sessions.c.idle_expires_at > now,
+            editor_sessions.c.user_id.in_(select(editor_users.c.id).where(editor_users.c.active.is_(True))),
+        )
+
+    @staticmethod
+    def _session_id(created_at: datetime, digest: str) -> str:
+        return _utc(created_at).strftime("%Y%m%d%H%M%S%f") + "-" + _token_hash("session-id:" + digest)
+
+    async def list_sessions(self, principal: EditorPrincipal, user_id: str | None, limit: int, offset: int) -> dict[str, Any]:
+        statement = (
+            select(editor_sessions)
+            .where(*self._live_sessions(principal, user_id))
+            .order_by(editor_sessions.c.created_at.desc(), editor_sessions.c.token_hash)
+            .limit(limit + 1)
+            .offset(offset)
+        )
+        async with self.engine.connect() as connection:
+            rows = (await connection.execute(statement)).mappings().all()
+        sessions = [
+            {
+                "id": self._session_id(row["created_at"], row["token_hash"]),
+                "user_id": row["user_id"],
+                "current": row["token_hash"] == principal.session_hash,
+                **{key: _utc(row[key]) for key in ("created_at", "last_seen_at", "expires_at", "idle_expires_at")},
+            }
+            for row in rows[:limit]
+        ]
+        return {"sessions": sessions, "has_more": len(rows) > limit}
+
+    async def revoke_session(self, principal: EditorPrincipal, user_id: str | None, session_id: str, request_id: str) -> None:
+        scope = self._live_sessions(principal, user_id)
+        missing = HTTPException(404, "Active session not found")
+        if not re.fullmatch(r"[0-9]{20}-[a-f0-9]{64}", session_id):
+            raise missing
+        try:
+            created = datetime.strptime(session_id[:20], "%Y%m%d%H%M%S%f").replace(tzinfo=timezone.utc)
+        except ValueError:
+            raise missing from None
+        candidates = select(editor_sessions.c.token_hash).where(*scope, editor_sessions.c.created_at == created)
+        async with self.engine.begin() as connection:
+            async with connection.stream(candidates) as rows:
+                async for digest in rows.scalars():
+                    if hmac.compare_digest(self._session_id(created, digest), session_id):
+                        break
+                else:
+                    raise missing
+            result = await connection.execute(
+                update(editor_sessions).where(*scope, editor_sessions.c.token_hash == digest).values(revoked=True)
+            )
+            if result.rowcount != 1:
+                raise missing
+            await connection.execute(
+                insert(editor_audit).values(
+                    created_at=_now(),
+                    actor_id=principal.user_id,
+                    action="session.revoke",
+                    project=None,
+                    target=user_id or principal.user_id,
+                    request_id=request_id[:64],
+                    detail=_json({}),
+                )
+            )
+
     async def logout(self, principal: EditorPrincipal) -> None:
         if not principal.session_hash:
             return
