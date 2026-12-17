@@ -1426,6 +1426,23 @@ void MainWindow::toggleSidebar()
 void MainWindow::updateConnectionActions()
 {
     const bool connected = m_remoteMode && m_api->hasServer();
+    const bool available = !m_remoteMode || m_api->isConfigured();
+    m_projects->setEnabled(available);
+    m_documents->setEnabled(available);
+    m_validateAction->setEnabled(available && !m_currentProject.isEmpty());
+    if (!available) {
+        // A new session must obtain its own project policy before writing.
+        m_pendingOpenOperation.clear();
+        m_policyReadOnly = true;
+        m_policyCreate = false;
+        m_policyGraphs = false;
+        m_policyHooks = false;
+        m_policyMaxBytes = 0;
+        m_policyLabel->setText(tr("Sign in to refresh the server policy."));
+        m_saveAction->setEnabled(false);
+        m_createAction->setEnabled(false);
+        m_graphCreateAction->setEnabled(false);
+    }
     m_disconnectButton->setVisible(connected);
     m_disconnectAction->setEnabled(connected);
     m_connectionLabel->setFixedWidth(qBound(110, m_connectionLabel->fontMetrics().horizontalAdvance(m_connectionLabel->text()) + 24, width() < 1100 ? 140 : 210));
@@ -1460,6 +1477,7 @@ void MainWindow::handleApiJson(const QString &operation, const QJsonObject &payl
             return;
         }
         m_sessionExpired = false;
+        m_policyLabel->setText(tr("Loading server policy…"));
         const auto profile = payload.value(QStringLiteral("profile")).toObject();
         m_connectionLabel->setText(
             QStringLiteral("●  %1 · @%2")
@@ -1645,6 +1663,7 @@ void MainWindow::handleApiError(const QString &operation, int statusCode, const 
         m_api->clearSession();
         m_connectionLabel->setText(QStringLiteral("●  Authentication failed"));
         m_connectionLabel->setObjectName(QStringLiteral("connectionOffline"));
+        updateConnectionActions();
         m_teamWorkspace->reset();
     }
     if (statusCode == 401 && !operation.startsWith(QStringLiteral("auth-"))) {
@@ -1655,9 +1674,6 @@ void MainWindow::handleApiError(const QString &operation, int statusCode, const 
         m_connectionLabel->setText(QStringLiteral("●  Session expired"));
         m_connectionLabel->setObjectName(QStringLiteral("connectionOffline"));
         m_teamWorkspace->reset();
-        m_saveAction->setEnabled(false);
-        m_createAction->setEnabled(false);
-        m_graphCreateAction->setEnabled(false);
         updateConnectionActions();
     }
     if (operation.startsWith(QStringLiteral("save:"))) {

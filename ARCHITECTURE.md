@@ -1031,7 +1031,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Reported context / source:**
 
-401 handling clears the session; UI must offer reauthentication without discarding local dirty documents or retrying uncertain mutations.
+HTTP 401 clears the session, pending document requests and cached write policy. MainWindow keeps the active document and base revision while project navigation, document opening and validation are disabled. Signing back in to the same server resumes reads. Writes require a fresh project policy and explicit action.
 
 Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/Editor/editor/src/ApiClient.cpp#L650-L670
 

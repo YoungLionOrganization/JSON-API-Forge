@@ -173,6 +173,8 @@ private slots:
     void localProjectRefreshPreservesDocumentAndSelection();
     void remoteSavesRemainSerialized();
     void failedRemoteSaveAllowsRetry();
+    void expiredSessionPreservesEdits_data();
+    void expiredSessionPreservesEdits();
     void remoteSaveRevisionCheckBlocksNewWrites_data();
     void remoteSaveRevisionCheckBlocksNewWrites();
     void canceledRemoteSaveReleasesPendingState();
@@ -603,6 +605,77 @@ void EditorUiTests::remoteSavesRemainSerialized()
     QCOMPARE(puts, 2);
     QCOMPARE(window.m_currentSha256, DocumentCodec::sha256(QByteArray(R"({"name":"Beta"})")));
     QVERIFY(window.m_dirty);
+}
+
+void EditorUiTests::expiredSessionPreservesEdits_data()
+{
+    QTest::addColumn<bool>("saving");
+    QTest::newRow("read") << false;
+    QTest::newRow("write") << true;
+}
+
+void EditorUiTests::expiredSessionPreservesEdits()
+{
+    QFETCH(bool, saving);
+    WorkspaceServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    server.respond = [](const QByteArray &) {
+        return WorkspaceServer::Response{QByteArray(R"({"detail":"Session expired"})"), QByteArray("401 Unauthorized"), 20};
+    };
+    MainWindow window(nullptr, false);
+    QString error;
+    QVERIFY(window.m_api->configure(server.url(), TestSession, true, &error));
+    window.m_remoteMode = true;
+    window.m_policyReadOnly = false;
+    window.m_policyGraphs = true;
+    window.m_currentProject = QStringLiteral("Alpha");
+    window.m_validateAction->setEnabled(true);
+    window.loadDocument(QStringLiteral("app.json"), QByteArray("{}"), QStringLiteral("base"));
+    window.setDirty(true);
+    QTimer dismiss;
+    connect(&dismiss, &QTimer::timeout, [] {
+        if (auto *dialog = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) { dialog->reject(); }
+    });
+    dismiss.start(10);
+    if (saving) {
+        window.saveDocument();
+    } else {
+        window.m_pendingOpenOperation = QStringLiteral("document:Alpha:config/another.json");
+        window.m_api->fetchDocument(QStringLiteral("Alpha"), QStringLiteral("config/another.json"));
+    }
+    const auto edited = QStringLiteral(R"({"name":"still editing"})");
+    window.m_codeEditor->setPlainText(edited);
+    QVERIFY(waitUntil([&] { return window.m_sessionExpired; }));
+    QVERIFY(!window.m_api->isConfigured());
+    QVERIFY(window.m_pendingSaveDocument.isEmpty());
+    QVERIFY(window.m_pendingOpenOperation.isEmpty());
+    QVERIFY(!window.m_projects->isEnabled());
+    QVERIFY(!window.m_documents->isEnabled());
+    QVERIFY(!window.m_validateAction->isEnabled());
+    QVERIFY(!window.m_saveAction->isEnabled());
+    QVERIFY(window.m_policyReadOnly);
+    QCOMPARE(window.m_codeEditor->toPlainText(), edited);
+    QCOMPARE(window.m_currentSha256, QStringLiteral("base"));
+    QVERIFY(window.m_dirty);
+
+    server.respond = [](const QByteArray &) { return WorkspaceServer::Response{}; };
+    QVERIFY(window.m_api->configure(server.url(), TestSession, true, &error));
+    deliver(*window.m_api, QStringLiteral("auth-login"), {});
+    QVERIFY(window.m_projects->isEnabled());
+    QVERIFY(window.m_documents->isEnabled());
+    QVERIFY(window.m_validateAction->isEnabled());
+    QVERIFY(!window.m_saveAction->isEnabled());
+    deliver(*window.m_api, QStringLiteral("capabilities:Alpha"), {{QStringLiteral("read_only"), false}});
+    QVERIFY(window.m_saveAction->isEnabled());
+    QTest::qWait(100);
+    QCOMPARE(window.m_codeEditor->toPlainText(), edited);
+    QCOMPARE(window.m_currentSha256, QStringLiteral("base"));
+    QVERIFY(window.m_dirty);
+    int mutations = 0;
+    for (const auto &request : server.requests) {
+        if (request.startsWith("PUT ")) { ++mutations; }
+    }
+    QCOMPARE(mutations, saving ? 1 : 0);
 }
 
 void EditorUiTests::failedRemoteSaveAllowsRetry()
