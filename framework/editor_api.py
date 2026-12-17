@@ -1099,13 +1099,16 @@ def register_editor_api(
         return area
 
     @router.get("/areas/{area_id}/messages")
-    async def messages(area_id: str, request: Request, limit: int = 100, before: datetime | None = None):
+    async def messages(area_id: str, request: Request, limit: int = 100, before: datetime | None = None, cursor: str | None = None):
         principal = await principal_for(request)
         project = await store_for(request).area_project(area_id)
         access = await access_for_principal(request, principal, "messages.read", project)
         if not 1 <= limit <= 200:
             raise HTTPException(status_code=422, detail="Message limit must be between 1 and 200")
-        return {"messages": await store_for(request).list_messages(access, area_id, before=before, limit=limit)}
+        rows = await store_for(request).list_messages(access, area_id, before=before, limit=limit + 1, cursor=cursor)
+        has_more = len(rows) > limit
+        page = rows[-limit:]
+        return {"messages": page, "has_more": has_more, "next_cursor": page[0]["id"] if has_more else None}
 
     @router.post("/areas/{area_id}/messages", status_code=status.HTTP_201_CREATED)
     async def post_message(area_id: str, payload: MessageCreate, request: Request):

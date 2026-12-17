@@ -444,3 +444,49 @@ def test_role_mutation_revokes_pending_invitation(tmp_path: Path) -> None:
             },
         )
         assert rejected.status_code == 401
+
+
+def test_history_cursor_pages_identical_timestamps_and_is_scoped_to_room(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+
+    from framework import editor_identity
+
+    app, _ = _account_app(tmp_path)
+    with TestClient(app) as client:
+        headers = {"Authorization": f"Bearer {_founder(client)}"}
+
+        def room(name):
+            response = client.post(
+                "/__forge/editor/v1/areas", headers=headers, json={"project": "Notes", "name": name, "visibility": "open"}
+            )
+            assert response.status_code == 201
+            return f"/__forge/editor/v1/areas/{response.json()['id']}/messages"
+
+        path = room("General")
+        other = room("Announcements")
+        stamp = datetime.now(timezone.utc)
+        monkeypatch.setattr(editor_identity, "_now", lambda: stamp)
+        ids = []
+        for i in range(13):
+            message = client.post(path, headers=headers, json={"body": f"Message {i}"})
+            assert message.status_code == 201
+            ids.append(message.json()["id"])
+
+        params = {"limit": 3}
+        seen = []
+        for index in range(5):
+            page = client.get(path, headers=headers, params=params).json()
+            batch = [message["id"] for message in page["messages"]]
+            assert batch == sorted(batch)
+            seen = batch + seen
+            assert page["has_more"] is (index < 4)
+            assert page["next_cursor"] == (batch[0] if index < 4 else None)
+            params["cursor"] = page["next_cursor"]
+        assert seen == sorted(ids)
+
+        before = stamp.isoformat()
+        assert client.get(path, headers=headers, params={"before": before}).json()["messages"] == []
+        assert client.get(other, headers=headers, params={"cursor": ids[0]}).status_code == 410
+        assert client.get(path, headers=headers, params={"cursor": "invalid"}).status_code == 422
+        assert client.get(path, headers=headers, params={"cursor": ids[0], "before": before}).status_code == 422
+        assert client.get(path, params={"cursor": ids[0]}).status_code == 401

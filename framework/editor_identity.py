@@ -1226,18 +1226,33 @@ class EditorIdentityStore:
             )
         return await self.visible_area(access, area_id)
 
-    async def list_messages(self, access: EditorAccess, area_id: str, *, before: datetime | None, limit: int) -> list[dict[str, Any]]:
+    async def list_messages(
+        self, access: EditorAccess, area_id: str, *, before: datetime | None, limit: int, cursor: str | None = None
+    ) -> list[dict[str, Any]]:
         await self.visible_area(access, area_id)
         statement = (
             select(editor_messages, editor_users.c.display_name, editor_users.c.username)
             .join(editor_users, editor_users.c.id == editor_messages.c.author_id)
             .where(editor_messages.c.area_id == area_id)
-            .order_by(editor_messages.c.created_at.desc())
+            .order_by(editor_messages.c.created_at.desc(), editor_messages.c.id.desc())
             .limit(limit)
         )
         if before:
             statement = statement.where(editor_messages.c.created_at < before)
         async with self.engine.connect() as connection:
+            if cursor is not None:
+                if before is not None:
+                    raise HTTPException(status_code=422, detail="Use either cursor or before")
+                try:
+                    if len(cursor) != 36 or str(uuid.UUID(cursor)) != cursor:
+                        raise ValueError
+                except ValueError as exc:
+                    raise HTTPException(status_code=422, detail="Invalid message cursor") from exc
+                columns = editor_messages.c
+                stamp = await connection.scalar(select(columns.created_at).where(columns.area_id == area_id, columns.id == cursor))
+                if stamp is None:
+                    raise HTTPException(status_code=410, detail="Message cursor no longer available")
+                statement = statement.where(or_(columns.created_at < stamp, and_(columns.created_at == stamp, columns.id < cursor)))
             rows = (await connection.execute(statement)).mappings().all()
         return [dict(row) for row in reversed(rows)]
 

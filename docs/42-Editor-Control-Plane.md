@@ -88,3 +88,15 @@ The save worker checks JSON objects before staging, including graph documents. D
 ## Deployment boundary
 
 Expose the prefix on a private administration hostname or VPN, terminate TLS at a trusted reverse proxy, keep the application IP allowlist **and** an edge firewall policy, and run `forge doctor --production`. Never publish the management prefix directly to the internet with an empty IP policy. Keep remote hook editing off unless every holder of that permission is trusted to execute code as the Forge process account.
+
+### Message history
+
+`GET /__forge/editor/v1/areas/{area_id}/messages` returns the latest 1–200 messages
+(default 100). Each page is ordered by ascending creation time and then ID.
+When `has_more` is true, pass `next_cursor` as the next request's `cursor` and
+prepend that older page. The last page returns `next_cursor: null`.
+Treat the cursor as opaque and keep it scoped to the same area. Every page
+checks current membership. A missing or foreign anchor returns 410. Refresh
+the latest page before continuing. The legacy exclusive timestamp filter
+`before` remains supported. Combining it with `cursor` returns 422.
+Paging uses live data and provides no snapshot guarantee.
