@@ -65,7 +65,7 @@ public:
     void fetchAreas(const QString &project);
     void createArea(const QString &project, const QString &name, const QString &description,
                     const QString &visibility, int minimumRank);
-    void fetchMessages(const QString &areaId, const QString &operation = {});
+    void fetchMessages(const QString &areaId, const QString &operation = {}, const QString &cursor = {});
     void postMessage(const QString &areaId, const QString &body, bool announcement = false);
     void fetchAttachments(const QString &areaId, const QString &operation = {});
     void uploadAttachment(const QString &areaId, const QString &filePath, qsizetype maxBytes);

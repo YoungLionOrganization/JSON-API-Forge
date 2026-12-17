@@ -1187,7 +1187,7 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Reported context / source:**
 
-Message refresh retrieves a bounded current page; teams need deliberate older-history access without losing scroll position or mixing rooms.
+TeamWorkspace follows the room-scoped next_cursor only when has_more is true. Older pages prepend unique IDs. Overlapping fresh pages replace their shared suffix. The view pauses polling messages at a gap or when adding a page would exceed 600 rows, and Latest reloads the live page. Missing cursor metadata keeps legacy single-page behavior. HTTP 410 or 422 during pagination reloads the current room.
 
 Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/Editor/editor/src/TeamWorkspace.cpp#L734-L742
 

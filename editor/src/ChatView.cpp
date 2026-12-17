@@ -8,6 +8,7 @@
 #include <QResizeEvent>
 #include <QScrollBar>
 #include <QTextBlock>
+#include <QTextFrame>
 #include <QTextLayout>
 #include <QTimer>
 #include <QUrl>
@@ -56,8 +57,25 @@ bool ChatView::setConversation(const QJsonArray &messages, const QJsonArray &att
     if (m_conversationLoaded && m_messages == messages && m_attachments == attachments) { return false; }
     m_conversationLoaded = true;
     auto *scroll = verticalScrollBar();
+    // Each message renders as a top-level table. Anchor to its first character
+    // so date headings, wrapping and eviction at the other end do not shift it.
+    const auto previous = document()->rootFrame()->childFrames();
+    int offset = 0;
+    int oldY = 0;
+    int oldStart = 0;
+    if (!previous.isEmpty() && !m_messages.isEmpty()) {
+        const auto id = m_messages.first().toObject().value(QStringLiteral("id")).toString();
+        for (int i = 1; !id.isEmpty() && i < messages.size(); ++i) {
+            if (messages.at(i).toObject().value(QStringLiteral("id")).toString() == id) {
+                offset = i;
+                oldStart = previous.first()->firstPosition();
+                oldY = cursorRect(previous.first()->firstCursorPosition()).y() + scroll->value();
+                break;
+            }
+        }
+    }
     const bool bottom = scroll->value() >= scroll->maximum() - 12;
-    const int position = scroll->value();
+    int position = scroll->value();
     const auto cursor = textCursor();
     const int anchor = cursor.anchor();
     const int selection = cursor.position();
@@ -91,15 +109,25 @@ bool ChatView::setConversation(const QJsonArray &messages, const QJsonArray &att
                  QString::number(file.value(QStringLiteral("size")).toDouble() / 1024.0, 'f', 1));
     }
     setHtml(content);
+    int shift = 0;
+    if (offset > 0) {
+        const auto frames = document()->rootFrame()->childFrames();
+        if (offset < frames.size()) {
+            auto *frame = frames.at(offset);
+            position += cursorRect(frame->firstCursorPosition()).y() + scroll->value() - oldY;
+            shift = frame->firstPosition() - oldStart;
+        }
+    }
     if (anchor != selection) {
         QTextCursor restored(document());
         const int maximum = qMax(0, document()->characterCount() - 1);
-        restored.setPosition(qBound(0, anchor, maximum));
-        restored.setPosition(qBound(0, selection, maximum), QTextCursor::KeepAnchor);
+        restored.setPosition(qBound(0, anchor + shift, maximum));
+        restored.setPosition(qBound(0, selection + shift, maximum), QTextCursor::KeepAnchor);
         setTextCursor(restored);
     }
-    QTimer::singleShot(0, this, [this, bottom, position] {
-        if (bottom) { verticalScrollBar()->setValue(verticalScrollBar()->maximum()); }
+    QTimer::singleShot(0, this, [this, bottom, position, offset, revision = document()->revision()] {
+        if (document()->revision() != revision) { return; }
+        if (bottom && offset == 0) { verticalScrollBar()->setValue(verticalScrollBar()->maximum()); }
         else { verticalScrollBar()->setValue(position); }
     });
     return true;

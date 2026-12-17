@@ -946,10 +946,11 @@ void ApiClient::createArea(const QString &project, const QString &name, const QS
                      {QStringLiteral("allowed_role_ids"), QJsonArray{}}});
 }
 
-void ApiClient::fetchMessages(const QString &areaId, const QString &operation)
+void ApiClient::fetchMessages(const QString &areaId, const QString &operation, const QString &cursor)
 {
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("limit"), QStringLiteral("200"));
+    if (!cursor.isEmpty()) { query.addQueryItem(QStringLiteral("cursor"), cursor); }
     send(operation.isEmpty() ? QStringLiteral("team-messages:%1").arg(areaId) : operation, QNetworkAccessManager::GetOperation,
          {QStringLiteral("areas"), areaId, QStringLiteral("messages")}, {}, query, true, {}, RequestProfile::Background);
 }

@@ -190,6 +190,7 @@ private slots:
     void workerRefreshRespectsPermissionsAndGlobalScope();
     void failedMessagePreservesDraftAndPreventsDuplicatePosts();
     void workspaceIgnoresStaleResponsesAndKeepsAreaDrafts();
+    void olderMessagePages();
     void messageSnapshotCannotOverwriteReturnedSpace_data();
     void messageSnapshotCannotOverwriteReturnedSpace();
     void workspaceListSnapshotCannotOverwriteCurrent_data();
@@ -1117,6 +1118,53 @@ void EditorUiTests::workspaceIgnoresStaleResponsesAndKeepsAreaDrafts()
     QCOMPARE(team.findChild<QTreeWidget *>(QStringLiteral("noteList"))->topLevelItemCount(), 0);
     deliver(api, QStringLiteral("team-attachments:alpha"), QJsonObject{{QStringLiteral("attachments"), QJsonArray{QJsonObject{}}}});
     QCOMPARE(team.findChild<QTreeWidget *>(QStringLiteral("attachmentList"))->topLevelItemCount(), 0);
+}
+
+void EditorUiTests::olderMessagePages()
+{
+    WorkspaceServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    int reads = 0;
+    server.respond = [&](const QByteArray &request) {
+        if (request.contains("/areas/beta/messages?")) {
+            return WorkspaceServer::Response{QJsonDocument(messages(QStringLiteral("legacy"))).toJson()};
+        }
+        if (!request.contains("/areas/alpha/messages?")) { return WorkspaceServer::Response{}; }
+        ++reads;
+        const bool older = request.contains("cursor=page-1");
+        const bool stale = request.contains("cursor=page-0");
+        QJsonArray rows;
+        for (int i = older ? 10 : 20; i <= (older ? 20 : 40); ++i) {
+            rows.append(QJsonObject{{QStringLiteral("id"), QString::number(i)}, {QStringLiteral("body"), QString::number(i)}});
+        }
+        const QJsonObject page{{QStringLiteral("messages"), rows}, {QStringLiteral("has_more"), true},
+                               {QStringLiteral("next_cursor"), older ? QStringLiteral("page-0") : QStringLiteral("page-1")}};
+        return WorkspaceServer::Response{QJsonDocument(page).toJson(), QByteArray("200 OK"), stale ? 150 : 5};
+    };
+    ApiClient api;
+    QString error;
+    QVERIFY(api.configure(server.url(), TestSession, true, &error));
+    TeamWorkspace team(&api);
+    team.resize(1000, 640);
+    team.show();
+    team.setCapabilities(capabilities({QStringLiteral("areas.read"), QStringLiteral("messages.read")}));
+    deliver(api, QStringLiteral("team-areas:*"), spaces());
+    auto *view = team.findChild<ChatView *>(QStringLiteral("messageList"));
+    auto *older = team.findChild<QPushButton *>(QStringLiteral("olderMessages"));
+    QVERIFY(older);
+    QVERIFY(waitUntil([&] { return view->messageCount() == 21 && older->isEnabled(); }));
+    view->verticalScrollBar()->setValue(0);
+    older->click();
+    QVERIFY(waitUntil([&] { return view->messageCount() == 31; }));
+    QCOMPARE(view->messageAt(0).value(QStringLiteral("body")).toString(), QStringLiteral("10"));
+    QVERIFY(waitUntil([&] { return view->verticalScrollBar()->value() > 0; }));
+    older->click();
+    QVERIFY(waitUntil([&] { return reads == 3; }));
+    team.findChild<QListWidget *>(QStringLiteral("areaList"))->setCurrentRow(1);
+    QVERIFY(waitUntil([&] { return view->messageCount() == 1; }));
+    QTest::qWait(200);
+    QVERIFY(older->isHidden());
+    QCOMPARE(view->messageAt(0).value(QStringLiteral("body")).toString(), QStringLiteral("legacy"));
 }
 
 void EditorUiTests::messageSnapshotCannotOverwriteReturnedSpace_data()

@@ -348,6 +348,20 @@ void TeamWorkspace::buildSpacesTab(QWidget *tab)
     auto *upload = actionButton(QStringLiteral("Upload…"), right, QStringLiteral("attachments.write"), true);
     auto *download = actionButton(QStringLiteral("Download…"), right, QStringLiteral("attachments.read"), true);
     auto *refreshFiles = actionButton(QStringLiteral("Reload"), right, QStringLiteral("attachments.read"), true);
+    m_older = new QPushButton(tr("Older"), right);
+    m_older->setObjectName(QStringLiteral("olderMessages"));
+    m_older->setAccessibleName(tr("Load older messages"));
+    m_latest = new QPushButton(tr("Latest"), right);
+    m_latest->setObjectName(QStringLiteral("latestMessages"));
+    m_older->hide();
+    m_latest->hide();
+    connect(m_older, &QPushButton::clicked, this, [this] { requestMessages(true); });
+    connect(m_latest, &QPushButton::clicked, this, [this] {
+        resetMessageHistory();
+        requestMessages();
+    });
+    attachmentHeader->addWidget(m_older);
+    attachmentHeader->addWidget(m_latest);
     attachmentHeader->addWidget(attachmentLabel);
     attachmentHeader->addStretch();
     attachmentHeader->addWidget(download);
@@ -699,8 +713,7 @@ void TeamWorkspace::setProject(const QString &project)
     if (m_project == project) { updateActions(); return; }
     m_project = project;
     m_areas->clear();
-    m_messages->clearConversation();
-    m_messageRecords = {};
+    resetMessageHistory();
     m_attachmentRecords = {};
     m_activeCalls->clear();
     m_callRecords = {}; m_callsLoading.clear();
@@ -731,13 +744,81 @@ void TeamWorkspace::refreshAll()
     updateActions();
 }
 
-void TeamWorkspace::requestMessages()
+void TeamWorkspace::resetMessageHistory()
 {
+    m_cursor.clear();
+    m_archived = false;
+    m_loadingOlder = false;
+    m_messagesLoading.clear();
+    m_messagesOperation.clear();
+    m_messagesRefreshNeeded.clear();
+    m_messageRecords = {};
+    m_older->hide();
+    m_latest->hide();
+    m_messages->clearConversation();
+}
+
+void TeamWorkspace::applyMessagePage(const QJsonObject &payload)
+{
+    constexpr qsizetype maxMessages = 600;
+    const auto page = payload.value(QStringLiteral("messages")).toArray();
+    const auto next = payload.value(QStringLiteral("has_more")).toBool()
+        ? payload.value(QStringLiteral("next_cursor")).toString() : QString();
+    const bool older = m_loadingOlder;
+    m_loadingOlder = false;
+    m_older->setEnabled(true);
+    m_latest->setEnabled(true);
+    QJsonArray records;
+    if (older) {
+        QSet<QString> ids;
+        for (const auto &row : m_messageRecords) { ids.insert(row.toObject().value(QStringLiteral("id")).toString()); }
+        for (const auto &row : page) {
+            const auto id = row.toObject().value(QStringLiteral("id")).toString();
+            if (id.isEmpty() || ids.contains(id)) { continue; }
+            ids.insert(id);
+            records.append(row);
+        }
+        m_cursor = records.isEmpty() || next == m_cursor ? QString() : next;
+        for (const auto &row : m_messageRecords) {
+            if (records.size() >= maxMessages) { m_archived = true; break; }
+            records.append(row);
+        }
+        m_latest->show();
+    } else if (!m_latest->isHidden() && !page.isEmpty()) {
+        // Keep the contiguous prefix before the refreshed page. Never bridge a gap.
+        const auto first = page.first().toObject().value(QStringLiteral("id"));
+        for (const auto &row : m_messageRecords) {
+            if (row.toObject().value(QStringLiteral("id")) == first) { break; }
+            records.append(row);
+        }
+        if (records.size() == m_messageRecords.size() || records.size() + page.size() > maxMessages) {
+            m_archived = true;
+            return;
+        }
+        for (const auto &row : page) { records.append(row); }
+    } else {
+        records = page;
+        m_cursor = next;
+        m_latest->hide();
+    }
+    m_older->setVisible(!m_cursor.isEmpty());
+    const bool changed = records != m_messageRecords;
+    m_messageRecords = records;
+    m_messages->setConversation(m_messageRecords, m_attachmentRecords);
+    m_poll->setInterval(changed ? 5000 : qMin(20'000, m_poll->interval() + 2500));
+}
+
+void TeamWorkspace::requestMessages(bool older)
+{
+    if (older ? m_cursor.isEmpty() : m_archived) { return; }
     const auto area = currentAreaId();
     if (!area.isEmpty() && m_messagesLoading != area && permits(QStringLiteral("messages.read"))) {
         m_messagesLoading = area;
         m_messagesOperation = QStringLiteral("team-messages:%1:request:%2").arg(area).arg(++m_messageRequestSerial);
-        m_api->fetchMessages(area, m_messagesOperation);
+        m_loadingOlder = older;
+        m_older->setEnabled(false);
+        m_latest->setEnabled(false);
+        m_api->fetchMessages(area, m_messagesOperation, older ? m_cursor : QString());
     }
 }
 
@@ -789,9 +870,8 @@ void TeamWorkspace::reset()
     m_transferStatus->setText(QStringLiteral("Drop a file into the conversation to share it."));
     m_activeCalls->clear();
     m_callRecords = {}; m_callsLoading.clear();
-    m_messageRecords = {};
     m_attachmentRecords = {};
-    m_messages->clearConversation();
+    resetMessageHistory();
     m_capabilitiesLoaded = false;
     m_collaborationAdvertised = false;
     m_availabilityError.clear();
@@ -842,9 +922,8 @@ void TeamWorkspace::selectArea()
     if (!m_selectedArea.isEmpty()) { m_messageDrafts.insert(m_selectedArea, m_message->toPlainText()); }
     m_selectedArea = area;
     m_message->setPlainText(m_messageDrafts.value(area));
-    m_messageRecords = {};
     m_attachmentRecords = {};
-    m_messages->clearConversation();
+    resetMessageHistory();
     m_activeCalls->clear();
     m_callRecords = {}; m_callsLoading.clear();
     clearPendingCall();
@@ -1425,11 +1504,7 @@ void TeamWorkspace::handleJson(const QString &operation, const QJsonObject &payl
         const auto area = m_messagesLoading;
         m_messagesLoading.clear();
         m_messagesOperation.clear();
-        const auto records = payload.value(QStringLiteral("messages")).toArray();
-        const bool changed = records != m_messageRecords;
-        m_messageRecords = records;
-        m_messages->setConversation(m_messageRecords, m_attachmentRecords);
-        m_poll->setInterval(changed ? 5000 : qMin(20'000, m_poll->interval() + 2500));
+        applyMessagePage(payload);
         if (m_messagesRefreshNeeded == area) { m_messagesRefreshNeeded.clear(); requestMessages(); }
         return;
     }
@@ -1672,7 +1747,17 @@ void TeamWorkspace::handleError(const QString &operation, int statusCode, const 
         m_pendingNoteProject.clear();
         updateActions();
     }
-    if (operation == m_messagesOperation) { m_messagesLoading.clear(); m_messagesOperation.clear(); }
+    if (operation == m_messagesOperation && !operation.isEmpty()) {
+        m_messagesLoading.clear();
+        m_messagesOperation.clear();
+        m_older->setEnabled(true);
+        m_latest->setEnabled(true);
+        if (m_loadingOlder && (statusCode == 410 || statusCode == 422)) {
+            resetMessageHistory();
+            requestMessages();
+        }
+        m_loadingOlder = false;
+    }
     if (!operation.startsWith(QStringLiteral("team-"))) {
         return;
     }

@@ -76,7 +76,9 @@ private:
     [[nodiscard]] bool permits(const QString &permission) const;
     void updateActions();
     void refreshProject();
-    void requestMessages();
+    void requestMessages(bool older = false);
+    void resetMessageHistory();
+    void applyMessagePage(const QJsonObject &payload);
     void requestAttachments();
     void requestNotes();
     [[nodiscard]] bool acceptsWorkspaceOperation(const QString &operation) const;
@@ -138,6 +140,11 @@ private:
     QString m_selectedArea;
     QString m_pendingMessageArea;
     QString m_pendingMessageBody;
+    QPushButton *m_older = nullptr;
+    QPushButton *m_latest = nullptr;
+    QString m_cursor;
+    bool m_loadingOlder = false;
+    bool m_archived = false;
     QString m_messagesLoading;
     QString m_messagesOperation;
     quint64 m_messageRequestSerial = 0;
