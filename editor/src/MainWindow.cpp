@@ -865,6 +865,11 @@ void MainWindow::openSelectedDocument()
         m_api->fetchDocument(m_currentProject, relative);
         return;
     }
+    openLocalDocument(relative);
+}
+
+void MainWindow::openLocalDocument(const QString &relative)
+{
     QByteArray bytes;
     QString error;
     if (!DocumentCodec::isLocalDirectory(m_currentProjectPath) || !DocumentCodec::isSafeDocumentPath(relative, true)) {
@@ -999,11 +1004,20 @@ void MainWindow::saveDocument()
     QString error;
     if (!DocumentCodec::saveRevision(target, bytes, m_currentSha256, error)) {
         QMessageBox dialog(QMessageBox::Warning, QStringLiteral("Document not saved"), error, QMessageBox::Cancel, this);
-        dialog.setInformativeText(QStringLiteral("Keep editing or save your changes to a new file. The original stays open."));
-        auto *copy = dialog.addButton(QStringLiteral("Save a copy…"), QMessageBox::ActionRole);
+        dialog.setInformativeText(tr("Cancel to keep editing. Saving a copy leaves this document open."));
+        auto *copy = dialog.addButton(tr("Save a copy…"), QMessageBox::ActionRole);
+        auto *reload = dialog.addButton(tr("Reload from disk…"), QMessageBox::ActionRole);
+        reload->setObjectName(QStringLiteral("reloadLocalDocument"));
+        const QFileInfo file(target);
+        reload->setEnabled(m_currentSha256 != QStringLiteral("new") && file.isFile() && !file.isSymLink());
         dialog.setDefaultButton(QMessageBox::Cancel);
         dialog.exec();
-        if (dialog.clickedButton() == copy) {
+        if (dialog.clickedButton() == reload) {
+            const auto answer = QMessageBox::warning(this, tr("Reload from disk"),
+                tr("Discard unsaved edits to %1 and load the current file from disk?").arg(m_currentDocument),
+                QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel);
+            if (answer == QMessageBox::Discard) { openLocalDocument(m_currentDocument); }
+        } else if (dialog.clickedButton() == copy) {
             const auto destination = QFileDialog::getSaveFileName(this, QStringLiteral("Save to a new file"), target,
                                                                   QString(), nullptr, QFileDialog::DontConfirmOverwrite);
             if (!destination.isEmpty()) {

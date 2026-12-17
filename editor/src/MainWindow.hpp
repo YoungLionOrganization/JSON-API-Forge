@@ -78,6 +78,7 @@ private:
     void applyStyle();
     void populateLocalProjects(const QString &rootPath);
     void populateLocalDocuments(const QString &projectPath);
+    void openLocalDocument(const QString &relative);
     void loadDocument(const QString &path, const QByteArray &content, const QString &sha256);
     void setDirty(bool dirty);
     void updateSaveAction();

@@ -165,6 +165,7 @@ private slots:
     void credentialHeaderParsingPreservesTokenCase();
     void disconnectRevokesSession();
     void localSaveChecksRevision();
+    void localConflictReload();
     void invalidLocalInputPreservesDocument();
     void duplicateMembersKeepOriginalCode();
     void repeatedVisualModePreservesEdits();
@@ -330,6 +331,60 @@ void EditorUiTests::disconnectRevokesSession()
     QCOMPARE(requestHeader(server.requests.first(), QByteArray("Authorization")), QByteArray("Bearer ") + TestSession);
     QVERIFY(!window.m_api->isConfigured());
     QVERIFY(window.m_disconnectButton->isHidden());
+}
+
+void EditorUiTests::localConflictReload()
+{
+    QTemporaryDir project;
+    QVERIFY(project.isValid());
+    const auto name = QStringLiteral("app.json");
+    const auto path = project.filePath(name);
+    const QByteArray base(R"({"v":1})");
+    const QByteArray latest(R"({"v":3})");
+    const QString edit = QStringLiteral(R"({"v":4})");
+    MainWindow window(nullptr, false);
+    window.m_preferences.confirmDiscard = false;
+    window.m_currentProjectPath = project.path();
+    window.loadDocument(name, base, DocumentCodec::sha256(base));
+    window.m_codeEditor->setPlainText(edit);
+    QVERIFY(DocumentCodec::saveAtomically(path, R"({"v":2})", nullptr));
+    QTimer timer;
+    int confirmations = 0;
+    bool wrote = false;
+    connect(&timer, &QTimer::timeout, &window, [&] {
+        auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        if (!box) { return; }
+        if (auto *reload = box->findChild<QPushButton *>(QStringLiteral("reloadLocalDocument"))) {
+            reload->click();
+        } else if (auto *discard = box->button(QMessageBox::Discard)) {
+            ++confirmations;
+            if (confirmations == 1) { box->reject(); return; }
+            wrote = confirmations == 2 ? QFile::remove(path) : DocumentCodec::saveAtomically(path, latest, nullptr);
+            discard->click();
+        } else {
+            box->reject();
+        }
+    });
+    timer.start(10);
+    for (int attempt = 1; attempt <= 2; ++attempt) {
+        window.saveDocument();
+        QCOMPARE(confirmations, attempt);
+        QVERIFY(window.m_dirty);
+        QCOMPARE(window.m_codeEditor->toPlainText(), edit);
+        QCOMPARE(window.m_currentSha256, DocumentCodec::sha256(base));
+    }
+    QVERIFY(wrote);
+    QVERIFY(DocumentCodec::saveAtomically(path, R"({"v":2})", nullptr));
+    window.saveDocument();
+    QCOMPARE(confirmations, 3);
+    QVERIFY(wrote);
+    QVERIFY(!window.m_dirty);
+    QCOMPARE(window.m_codeEditor->toPlainText(), QString::fromUtf8(latest));
+    QCOMPARE(window.m_currentSha256, DocumentCodec::sha256(latest));
+    window.m_codeEditor->setPlainText(edit);
+    window.saveDocument();
+    QVERIFY(!window.m_dirty);
+    QCOMPARE(window.m_currentSha256, DocumentCodec::sha256(edit.toUtf8()));
 }
 
 void EditorUiTests::localSaveChecksRevision()

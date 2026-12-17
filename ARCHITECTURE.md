@@ -118,7 +118,7 @@ References: [Editor guide](EDITOR.md), [build guide](QT-CREATOR-BUILD-GUIDE.md),
 
 **Reported context / source:**
 
-Local saves use the current path and atomic replacement but do not compare the disk revision to the revision loaded into the editor.
+A local save compares the original revision with the file on disk before atomic replacement. On conflict, the user can cancel, save a separate copy or explicitly discard edits and reload an existing document. Reload uses the normal local path, size and encoding checks after confirmation. A failed read preserves the working buffer and original revision.
 
 Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/Editor/editor/src/MainWindow.cpp#L949-L1002
 
