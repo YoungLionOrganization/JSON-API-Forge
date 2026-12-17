@@ -23,6 +23,7 @@ _PREFIX = "__forge/editor/v1"
 _USER_AGENT = "json-api-forge-control-plane/0.5.2"
 _DEFAULT_ATTACHMENT_LIMIT = 25 * 1024 * 1024
 _SESSION_TOKEN = re.compile(r"jfe_session_[A-Za-z0-9_-]{40,100}\Z")
+_SESSION_ID = re.compile(r"[0-9]{20}-[a-f0-9]{64}")
 _INVITATION_TOKEN = re.compile(r"jfi_[A-Za-z0-9_-]{40,80}\Z")
 _CALL_TICKET = re.compile(r"jfc_[A-Za-z0-9_-]{40,80}\Z")
 _CALL_CLIENT_PATH = re.compile(r"/?__forge/editor/v1/call-client/[A-Za-z0-9][A-Za-z0-9_-]{0,127}\Z")
@@ -46,6 +47,26 @@ def _credential(
     if pattern is not None and pattern.fullmatch(value) is None:
         raise ValueError(f"{name} does not use the expected format")
     return value
+
+
+def _session_scope(user_id: str | None) -> JsonObject:
+    if user_id is None:
+        return {}
+    if not isinstance(user_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", user_id) or user_id.startswith("jfe_session_"):
+        raise ValueError("Invalid session account ID")
+    return {"user_id": user_id}
+
+
+def _session_params(user_id: str | None, limit: int, offset: int) -> JsonObject:
+    if type(limit) is not int or not 1 <= limit <= 200 or type(offset) is not int or not 0 <= offset <= 1_000_000:
+        raise ValueError("Invalid session page bounds")
+    return {**_session_scope(user_id), "limit": limit, "offset": offset}
+
+
+def _session_path(session_id: str) -> str:
+    if not isinstance(session_id, str) or not _SESSION_ID.fullmatch(session_id):
+        raise ValueError("Expected a session inventory ID")
+    return _control_path("auth", "sessions", session_id)
 
 
 def _profile_payload(username: str, password: str, display_name: str | None = None) -> JsonObject:
@@ -271,6 +292,7 @@ class _ControlPlaneBase:
         self._session_lock = RLock()
         self._session = bytearray()
         self._session_revision = 0
+        self._current_session_id: str | None = None
         self._authentication_revision = 0
 
     @property
@@ -286,11 +308,39 @@ class _ControlPlaneBase:
 
     def clear_session(self) -> None:
         with self._session_lock:
+            self._current_session_id = None
             self._session_revision += 1
             self._authentication_revision += 1
             for index in range(len(self._session)):
                 self._session[index] = 0
             self._session.clear()
+
+    def _session_page(self, response: ForgeResponse[Any], revision: int, limit: int) -> ForgeResponse[JsonObject]:
+        data = _object_response(response).data
+        rows = data.get("sessions")
+        if not isinstance(rows, list) or len(rows) > limit or type(data.get("has_more")) is not bool:
+            raise ForgeHTTPError(response.status_code, "Invalid session inventory", response.request_id)
+        current = None
+        for row in rows:
+            if (
+                not isinstance(row, dict)
+                or type(row.get("current")) is not bool
+                or not isinstance(row.get("id"), str)
+                or not _SESSION_ID.fullmatch(row["id"])
+                or (row["current"] and current is not None)
+            ):
+                raise ForgeHTTPError(response.status_code, "Invalid session record", response.request_id)
+            if row["current"]:
+                current = row["id"]
+        with self._session_lock:
+            if current is not None and revision == self._session_revision:
+                self._current_session_id = current
+        return response
+
+    def _session_revoked(self, session_id: str, revision: int) -> None:
+        with self._session_lock:
+            if revision == self._session_revision and session_id == self._current_session_id:
+                self.clear_session()
 
     def _headers(self, *, authenticated: bool, extra: Mapping[str, str] | None = None) -> dict[str, str]:
         with self._session_lock:
@@ -458,6 +508,21 @@ class EditorControlPlaneClient(_ControlPlaneBase):
         return self._adopt_authentication(
             self._request("POST", _control_path("auth", "register"), json_body=payload, authenticated=False), revision=revision
         )
+
+    def sessions(self, *, user_id: str | None = None, limit: int = 50, offset: int = 0) -> ForgeResponse[JsonObject]:
+        params = _session_params(user_id, limit, offset)
+        with self._session_lock:
+            revision = self._session_revision
+        response = self._request("GET", _control_path("auth", "sessions"), params=params)
+        return self._session_page(response, revision, limit)
+
+    def revoke_session(self, session_id: str, *, user_id: str | None = None) -> ForgeResponse[Any]:
+        with self._session_lock:
+            revision = self._session_revision
+        response = self._request("DELETE", _session_path(session_id), params=_session_scope(user_id), expect_json=False)
+        if response.status_code == 204:
+            self._session_revoked(session_id, revision)
+        return response
 
     def logout(self) -> ForgeResponse[Any]:
         return self._request("POST", _control_path("auth", "logout"), expect_json=False, logout=True)
@@ -747,6 +812,21 @@ class AsyncEditorControlPlaneClient(_ControlPlaneBase):
         payload["invitation"] = _credential(invitation, name="invitation", pattern=_INVITATION_TOKEN)
         response = await self._request("POST", _control_path("auth", "register"), json_body=payload, authenticated=False)
         return self._adopt_authentication(response, revision=revision)
+
+    async def sessions(self, *, user_id: str | None = None, limit: int = 50, offset: int = 0) -> ForgeResponse[JsonObject]:
+        params = _session_params(user_id, limit, offset)
+        with self._session_lock:
+            revision = self._session_revision
+        response = await self._request("GET", _control_path("auth", "sessions"), params=params)
+        return self._session_page(response, revision, limit)
+
+    async def revoke_session(self, session_id: str, *, user_id: str | None = None) -> ForgeResponse[Any]:
+        with self._session_lock:
+            revision = self._session_revision
+        response = await self._request("DELETE", _session_path(session_id), params=_session_scope(user_id), expect_json=False)
+        if response.status_code == 204:
+            self._session_revoked(session_id, revision)
+        return response
 
     async def logout(self) -> ForgeResponse[Any]:
         revision = self._session_revision

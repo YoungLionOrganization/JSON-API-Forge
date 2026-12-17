@@ -25,6 +25,12 @@ Both clients require the v1 response fields from main. The exact `jfe_session_` 
 
 The synchronous client snapshots credentials and their revision together under a lock. No session lock is held during HTTP I/O. A late logout or authenticated 401 can clear only the session it used. Sharing a client still means sharing one active account. Use separate clients for independent users, require a thread-safe transport and finish all requests before closing. Keep async clients on one event loop.
 
+## Active Editor sessions
+
+Both clients support `sessions(limit=50, offset=0)` for a single page of active sessions. Use limits from 1 to 200 and offsets from 0 to 1,000,000. The result contains `sessions` and `has_more`. Pass the selected record’s opaque `id` to `revoke_session(session_id)`. Never pass the bearer token. The server decides whether either method can target another account through `user_id`.
+
+Revoking a session identified as current by this client’s inventory clears its credentials on HTTP 204. If this client has not observed the current ID, use `logout()` to sign out locally and remotely. A 401 after external revocation or account deactivation clears only the session used for that request. A 403 preserves it. Older servers can return 404 for these methods.
+
 ## Membership revisions
 
 For both control-plane clients, read the target member’s `membership_revision` from `members()` and pass it to `update_member(user_id, memberships, active=active, expected_revision=revision)`. The revision covers membership assignments and active status. HTTP 409 raises `ForgeHTTPError`. Fetch the latest member and reconcile changes before submitting another update. Omitting the revision preserves the unconditional request format used by older servers. If the server does not supply a revision, callers that require conflict detection should decline the update.

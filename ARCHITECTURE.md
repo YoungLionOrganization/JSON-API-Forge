@@ -1448,7 +1448,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 ### 18.4 Qualify disabled member and revocation
 
-**Implementation / acceptance:** 401/403 and expired/disabled semantics, session state transitions and no client-side authority elevation.
+**Implementation / acceptance:** 401/403 and expired/disabled semantics, session state transitions and no client-side authority elevation. **Verification evidence:** At 489497d9742aba4fff66066a00cc72902f1504d1 nine cases failed before adding inventory and revocation in control_plane.py. Linux CPython 3.12.14 passed 48 tests in tests/test_python_control_plane.py including late inventory and revocation responses. `python -m pytest -q contract-tests/test_against_main.py` passed against fa2a4be56d5a890970cffaf5f26a4ff1f60b706d (403 isolation, selective revocation and disabled-member 401) and c1fa3cd6aaa6010fa49301638463dbfc789deac2 (legacy 404).
 
 ### 18.5 Qualify audit retrieval
 

@@ -84,18 +84,42 @@ def test_python_sdk_against_main_control_plane(tmp_path: Path) -> None:
                 capabilities = (await control.capabilities()).data
                 assert "roles.manage" in capabilities["permission_catalog"]
                 assert capabilities["call_client_revision"] == 2
+                try:
+                    own = (await control.sessions()).data["sessions"]
+                except ForgeHTTPError as exc:
+                    assert exc.status_code == 404 and control.has_session
+                    own = None
+                else:
+                    assert len(own) == 1 and own[0]["current"]
                 if "membership_revision" in (await control.members()).data["members"][0]:
                     assignment = {"role_id": "00000000-0000-0000-0000-000000000003", "project": "Notes"}
                     invite = await control.create_invitation([assignment])
                     async with AsyncEditorControlPlaneClient("http://localhost", allow_insecure_http=True, transport=transport) as worker:
                         await worker.register(invite.data["invitation"], "sdk.worker", "Copper falcon maps quiet valleys 84!", "Worker")
                         member = next(m for m in (await control.members()).data["members"] if m["username"] == "sdk.worker")
+                        if own:
+                            with pytest.raises(ForgeHTTPError) as denied:
+                                await worker.sessions(user_id=own[0]["user_id"])
+                            assert denied.value.status_code == 403 and worker.has_session
+                            inventory = await control.sessions(user_id=member["id"], limit=1)
+                            target = inventory.data["sessions"][0]
+                            assert not target["current"]
+                            assert (await control.revoke_session(target["id"], user_id=member["id"])).status_code == 204
+                            with pytest.raises(ForgeHTTPError) as revoked:
+                                await worker.sessions()
+                            assert revoked.value.status_code == 401 and not worker.has_session and control.has_session
+                            await worker.login("sdk.worker", "Copper falcon maps quiet valleys 84!")
                         revision = member["membership_revision"]
                         updated = await control.update_member(member["id"], [], expected_revision=revision)
                         assert updated.status_code == 204
                         with pytest.raises(ForgeHTTPError) as conflict:
                             await control.update_member(member["id"], [assignment], expected_revision=revision)
                         assert conflict.value.status_code == 409
+                        if own:
+                            await control.update_member(member["id"], [], active=False)
+                            with pytest.raises(ForgeHTTPError) as disabled:
+                                await worker.sessions()
+                            assert disabled.value.status_code == 401 and not worker.has_session
                 area = await control.create_area({"project": "Notes", "name": "SDK project area", "visibility": "open"})
                 assert (await control.post_message(area.data["id"], "Control-plane integration is online")).status_code == 201
                 room = area.data["id"]

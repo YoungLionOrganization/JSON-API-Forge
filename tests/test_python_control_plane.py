@@ -480,3 +480,118 @@ async def test_member_update_optional_revision_and_conflict(asynchronous):
 
     original = {"memberships": memberships, "active": False}
     assert calls == [original, {**original, "expected_revision": revision}]
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("outcome", ["success", "rotate", "forbidden", "expired"])
+async def test_session_inventory_and_selective_revocation(asynchronous, outcome):
+    current = "20261002150232432766-" + "a" * 64
+    other = "20261002140232432766-" + "b" * 64
+    path = "/__forge/editor/v1/auth/sessions"
+    calls = []
+
+    def handler(request):
+        calls.append(request.method)
+        assert request.headers["Authorization"] == f"Bearer {SESSION}"
+        assert request.headers["Cache-Control"] == "no-store"
+        if request.method == "GET":
+            assert request.url.path == path
+            assert dict(request.url.params) == {"limit": "2", "offset": "0"}
+            return httpx.Response(
+                200, json={"sessions": [{"id": current, "current": True}, {"id": other, "current": False}], "has_more": False}
+            )
+        assert request.method == "DELETE"
+        if request.url.path == f"{path}/{other}":
+            assert dict(request.url.params) == {"user_id": "worker"}
+            return httpx.Response(204)
+        assert request.url.path == f"{path}/{current}"
+        assert not request.url.params
+        if outcome == "rotate":
+            client.set_session_token("jfe_session_" + "B" * 48)
+        if outcome in ("expired", "forbidden"):
+            return httpx.Response(401 if outcome == "expired" else 403, json={"detail": "denied"})
+        return httpx.Response(204)
+
+    async def invoke(method, *args, **kwargs):
+        result = method(*args, **kwargs)
+        return await result if asynchronous else result
+
+    async def exercise():
+        client.set_session_token(SESSION)
+        page = await invoke(client.sessions, limit=2)
+        assert page.data["sessions"][0]["id"] == current
+        assert (await invoke(client.revoke_session, other, user_id="worker")).status_code == 204
+        assert client.has_session
+        if outcome in ("expired", "forbidden"):
+            with pytest.raises(ForgeHTTPError) as error:
+                await invoke(client.revoke_session, current)
+            assert error.value.status_code == (401 if outcome == "expired" else 403)
+        else:
+            assert (await invoke(client.revoke_session, current)).status_code == 204
+        assert client.has_session == (outcome in ("rotate", "forbidden"))
+        assert calls == ["GET", "DELETE", "DELETE"]
+
+    transport = httpx.MockTransport(handler)
+    if asynchronous:
+        async with AsyncEditorControlPlaneClient("https://forge.test", transport=transport) as client:
+            await exercise()
+    else:
+        with EditorControlPlaneClient("https://forge.test", transport=transport) as client:
+            await exercise()
+
+
+def test_session_inventory_rejects_invalid_scope_limits_and_bearer_as_id():
+    transport = httpx.MockTransport(lambda _: pytest.fail("invalid session query reached transport"))
+    with EditorControlPlaneClient("https://forge.test", transport=transport) as client:
+        client.set_session_token(SESSION)
+        for params in [
+            {"limit": True},
+            {"limit": 0},
+            {"limit": 201},
+            {"offset": -1},
+            {"offset": 1_000_001},
+            {"offset": False},
+            {"user_id": ""},
+            {"user_id": SESSION},
+        ]:
+            with pytest.raises(ValueError):
+                client.sessions(**params)
+        for value in ["", SESSION, "../session"]:
+            with pytest.raises(ValueError):
+                client.revoke_session(value)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {},
+        {"sessions": [], "has_more": 1},
+        {"sessions": [{"id": SESSION, "current": True}], "has_more": False},
+        {"sessions": [{"id": "20261002150232432766-" + digit * 64, "current": True} for digit in "ab"], "has_more": False},
+    ],
+)
+async def test_malformed_inventory_does_not_replace_session(data):
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json=data, headers={"X-Request-ID": "inventory"}))
+    async with AsyncEditorControlPlaneClient("https://forge.test", transport=transport) as client:
+        client.set_session_token(SESSION)
+        with pytest.raises(ForgeHTTPError) as error:
+            await client.sessions()
+        assert error.value.request_id == "inventory"
+        assert SESSION not in str(error.value)
+        assert client.has_session
+
+
+def test_delayed_session_page_cannot_mark_new_login_as_revoked():
+    current = "20261002150232432766-" + "a" * 64
+
+    def handler(request):
+        if request.method == "GET":
+            client.set_session_token("jfe_session_" + "B" * 48)
+            return httpx.Response(200, json={"sessions": [{"id": current, "current": True}], "has_more": False})
+        return httpx.Response(204)
+
+    with EditorControlPlaneClient("https://forge.test", transport=httpx.MockTransport(handler)) as client:
+        client.set_session_token(SESSION)
+        client.sessions()
+        client.revoke_session(current)
+        assert client.has_session

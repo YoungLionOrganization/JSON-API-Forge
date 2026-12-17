@@ -245,7 +245,7 @@ Dependencies: 1–6→7; 7→14/15; 5/6→9–11; 12→13→14→15; 3/4/6/7→1
   - [ ] 18.1 Qualify profile updates — [Architecture L1437–L1439](ARCHITECTURE.md#L1437-L1439)
   - [ ] 18.2 Qualify roles and membership APIs — [Architecture L1441–L1443](ARCHITECTURE.md#L1441-L1443)
   - [ ] 18.3 Qualify invitation creation — [Architecture L1445–L1447](ARCHITECTURE.md#L1445-L1447)
-  - [ ] 18.4 Qualify disabled member and revocation — [Architecture L1449–L1451](ARCHITECTURE.md#L1449-L1451)
+  - [x] 18.4 Qualify disabled member and revocation — [Architecture L1449–L1451](ARCHITECTURE.md#L1449-L1451)
   - [ ] 18.5 Qualify audit retrieval — [Architecture L1453–L1455](ARCHITECTURE.md#L1453-L1455)
   - [ ] 18.6 Maintain sync/async control-plane parity — [Architecture L1457–L1459](ARCHITECTURE.md#L1457-L1459)
 
