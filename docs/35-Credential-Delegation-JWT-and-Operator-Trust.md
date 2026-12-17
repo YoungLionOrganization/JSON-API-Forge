@@ -11,3 +11,9 @@ JWT can be local HS256 or external JWKS. Local project secrets are isolated per 
 Projects sharing a JWKS endpoint and egress policy reuse the last successful fetch in a worker. Each verification applies its own `jwks_cache_ttl_seconds` (default 600) to the age of that response. A failed refresh never extends its lifetime. Once the keys expire for a caller, an outage or active refresh cooldown returns 503 for that caller. A successful rotation replaces the shared key set.
 
 Publish the new key with a distinct `kid` before signing with it. Unknown IDs trigger a refresh subject to `jwks_refresh_interval_seconds` (default 5). Concurrent requests share the fetch. Allow for this cooldown during rollout. Replacing material under the same ID can require waiting for cache expiry.
+
+### API key revocation across workers
+
+Set `security.api_key_cache_ttl_seconds` to **0 on every worker** when requests must check the shared database on every authentication. Use a consistent database endpoint. A lookup that starts after revocation commits observes the disabled key. Database failures cannot fall back to cached authorization. The tradeoff is one database read per API key authentication.
+
+With caching enabled (default 2 seconds, maximum 60), revocation clears the local project's cache. Other workers can reuse an earlier successful check until its TTL, measured from the start of the database lookup including pool wait and query time. Slow reads cannot extend the cache window. Revocation does not cancel requests that already started authentication or close established connections.

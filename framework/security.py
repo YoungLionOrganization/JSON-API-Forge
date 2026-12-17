@@ -378,12 +378,12 @@ def _cached_api_key_row(project: ProjectConfig, engine: AsyncEngine, key_hash: s
     return dict(row)
 
 
-def _store_api_key_row(project: ProjectConfig, engine: AsyncEngine, key_hash: str, row: dict[str, Any]) -> None:
+def _store_api_key_row(project: ProjectConfig, engine: AsyncEngine, key_hash: str, row: dict[str, Any], *, started_at: float) -> None:
     ttl = project.security.api_key_cache_ttl_seconds
-    if ttl <= 0:
+    if ttl <= 0 or started_at + ttl <= time.monotonic():
         return
     cache_key = _api_key_cache_key(project, engine, key_hash)
-    _api_key_auth_cache[cache_key] = (time.monotonic() + ttl, dict(row))
+    _api_key_auth_cache[cache_key] = (started_at + ttl, dict(row))
     _api_key_auth_cache.move_to_end(cache_key)
     while len(_api_key_auth_cache) > project.security.api_key_cache_max_entries:
         _api_key_auth_cache.popitem(last=False)
@@ -407,6 +407,7 @@ async def authenticate_request(request: Request, project: ProjectConfig, engine:
         key_hash = hash_key(raw_key)
         row = _cached_api_key_row(project, engine, key_hash)
         if row is None:
+            started_at = time.monotonic()
             async with engine.connect() as conn:
                 loaded = (
                     (
@@ -424,7 +425,7 @@ async def authenticate_request(request: Request, project: ProjectConfig, engine:
                 expires_at = row.get("expires_at")
                 normalized = expires_at if not expires_at or expires_at.tzinfo else expires_at.replace(tzinfo=timezone.utc)
                 if not normalized or normalized > datetime.now(timezone.utc):
-                    _store_api_key_row(project, engine, key_hash, row)
+                    _store_api_key_row(project, engine, key_hash, row, started_at=started_at)
         if not row or not row["enabled"]:
             raise HTTPException(status_code=401, detail="Invalid API key")
         expires_at = row["expires_at"]

@@ -171,11 +171,11 @@ def test_security_support_schema_cache_bootstrap_delegation_and_key_crud(monkeyp
         # cache helpers: disabled, miss, expiry, eviction, project clear
         disabled = project(api_key_cache_ttl_seconds=0)
         assert s._cached_api_key_row(disabled, e, "x") is None
-        s._store_api_key_row(disabled, e, "x", row)
+        s._store_api_key_row(disabled, e, "x", row, started_at=time.monotonic())
         assert s._cached_api_key_row(cfg, e, "missing") is None
-        s._store_api_key_row(cfg, e, "a", row)
-        s._store_api_key_row(cfg, e, "b", row)
-        s._store_api_key_row(cfg, e, "c", row)
+        s._store_api_key_row(cfg, e, "a", row, started_at=time.monotonic())
+        s._store_api_key_row(cfg, e, "b", row, started_at=time.monotonic())
+        s._store_api_key_row(cfg, e, "c", row, started_at=time.monotonic())
         assert len(s._api_key_auth_cache) <= 100
         s._api_key_auth_cache[s._api_key_cache_key(cfg, e, "expired")] = (time.monotonic() - 1, row)
         assert s._cached_api_key_row(cfg, e, "expired") is None
