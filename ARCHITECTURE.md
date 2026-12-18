@@ -1068,7 +1068,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Implementation / acceptance:** Unknown/independent idempotency domains cannot safely replay a committed mutation across endpoints; explicit shared domain and operation contract required.
 
-**Verification evidence:** See 7.4 for revision, fixture, command and limits. The two-endpoint tests include exhausted explicit RPC retries and default PUT, DELETE, POST and PATCH. No mutation failover is supported.
+**Verification evidence:** See 7.4 for revision, fixture, command and limits. The two-endpoint tests include exhausted explicit RPC retries and default PUT, DELETE, POST and PATCH. Default requests do not fail over mutations. See 14.7 for explicit shared ledger routing.
 
 ### 14.2 Share total request budget
 
@@ -1096,7 +1096,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 ### 14.7 Protect cluster failover across independent idempotency stores
 
-**Implementation / acceptance:** Add an explicit shared-idempotency-domain setting and restrict mutation failover by default when unknown.
+**Implementation / acceptance:** Keep mutation failover disabled by default. Both the endpoint and transactional RPC must opt into the same shared_idempotency_domain. Preserve the command, request ID and idempotency key across attempts.
 
 **Reported issue:** [#94](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/94) — [Python SDK][P1] Protect cluster failover across independent idempotency stores. Issue priority [P1]; reproduce against current revision before implementation.
 

@@ -55,7 +55,7 @@ Cleanup attempts all acquired clients and preserves the factory error if a close
 
 ## Retry and routing rules
 
-With `RetryPolicy`, only GET, HEAD and OPTIONS retry by default. Clusters fail over only these reads. Existing callers relying on PUT, DELETE or keyed writes being replayed must now reconcile uncertain outcomes before resubmitting.
+With `RetryPolicy`, only GET, HEAD and OPTIONS retry by default. By default, clusters fail over only these reads. Existing callers relying on PUT, DELETE or keyed writes being replayed must now reconcile uncertain outcomes before resubmitting.
 
 Use integer attempt numbers from 1 to 10, numeric delays from 0 to 60 seconds, a multiplier from 1 to 10 and a jitter ratio from 0 to 1. Booleans and nonfinite values are rejected. The policy takes an immutable snapshot of configured HTTP error statuses (400–599).
 
@@ -63,11 +63,11 @@ For retryable statuses, `Retry-After` accepts seconds or an HTTP date. Past date
 
 Set `RetryPolicy(total_timeout=5.0)` to share five monotonic seconds across attempts and backoff. The default is no total limit. HTTPX phase timeouts shrink to the remaining budget. If the next wait would consume that budget, `ForgeDeadlineExceeded` chains the last failure and skips the wait. Async transport waits are cancelled at expiry and cleanup is drained. Sync streams check elapsed time between reads. Blocking transport calls, synchronous processing and cleanup can finish late. A timed-out mutation may have committed. Reconcile before resubmitting.
 
-Cluster failover on HTTP responses is limited to 502, 503 and 504 for eligible reads. Other statuses including 500 and 501 now propagate directly without degrading circuit health. A client can still configure its own same-endpoint retry statuses. A duplicate JSON member detected during decoding always stops both retry and failover, even on a 503.
+Cluster failover on HTTP responses is limited to 502, 503 and 504 for eligible reads and explicitly authorized shared-ledger RPCs. Other statuses including 500 and 501 now propagate directly without degrading circuit health. A client can still configure its own same-endpoint retry statuses. A duplicate JSON member detected during decoding always stops both retry and failover, even on a 503.
 
 Eligible requests can retry HTTPX timeouts (including pool waits), connection, read and write failures. A chained SSL error, a protocol or proxy error, a decoding error or an unclassified transport failure stops the request without retry or cluster failover. Custom transports should preserve the underlying exception chain. These rules apply to transport errors independently of the HTTP status policy.
 
-For a POST RPC that you have verified commits all effects and its idempotency record in one SQL transaction, use `client.call_operation("demo", "transfer", payload, idempotency_key=command_id, retry_idempotent_operation=True)` with a retry policy. The async client takes the same arguments. This caller assertion requires the default Idempotency-Key header, a stable principal and one ledger behind the URL. The SDK snapshots the JSON object and reuses the request ID and key on that endpoint. It cannot discover the server configuration or deduplicate external effects. No mutation fails over to another endpoint. Multipart and atomic batches remain single attempt.
+For a POST RPC that you have verified commits all effects and its idempotency record in one SQL transaction, use `client.call_operation("demo", "transfer", payload, idempotency_key=command_id, retry_idempotent_operation=True)` with a retry policy. The async client takes the same arguments. This caller assertion requires the default Idempotency-Key header, a stable principal and one ledger behind the URL. The SDK snapshots the JSON object and reuses the request ID and key on that endpoint. It cannot discover the server configuration or deduplicate external effects. Mutation failover requires a separate shared ledger declaration on the cluster endpoints and the RPC. Multipart and atomic batches remain single attempt.
 
 ## Bounded collection traversal and atomic batches
 
@@ -173,3 +173,23 @@ The GitHub Action performs:
 8. A checksummed artifact bundle suitable for manual PyPI and GitHub Release publication.
 
 The workflow deliberately has `contents: read` and never publishes a package or creates a release.
+
+### Failover for transactional RPCs
+
+Only declare a shared domain after verifying that the endpoints use the **same transactional idempotency store**, project, principal and operation semantics. A matching label is an operator assertion. The SDK cannot verify database topology. Independent stores with the same label can execute a command twice.
+
+```python
+from json_api_forge import ForgeCluster, ForgeEndpoint
+
+endpoints = [
+    ForgeEndpoint("east", "https://east.example.org", shared_idempotency_domain="orders"),
+    ForgeEndpoint("west", "https://west.example.org", shared_idempotency_domain="orders"),
+]
+with ForgeCluster(endpoints, max_attempts=2, total_timeout=5) as cluster:
+    result = cluster.call_operation(
+        "demo", "transfer", payload, idempotency_key=command_id,
+        retry_idempotent_operation=True, shared_idempotency_domain="orders",
+    )
+```
+
+The async cluster accepts the same arguments. Use a stable command ID and credentials for the same principal on both endpoints. With an explicit domain, only matching endpoints are eligible, including the first attempt. Without the domain, retry eligibility on one endpoint does not authorize mutation failover. Keep the domain unset for operations with external side effects or independent databases.

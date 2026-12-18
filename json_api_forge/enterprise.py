@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import re
 import threading
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import Enum
 from itertools import islice
@@ -16,7 +18,7 @@ import httpx
 
 from ._deadline import ClusterBudget, validate_timeout
 from ._io import wait_owned
-from .client import AsyncForgeClient, ForgeClient, _route, _segment, _transient_transport_error
+from .client import AsyncForgeClient, ForgeClient, _operation_snapshot, _relative_path, _route, _segment, _transient_transport_error
 from .errors import ClusterAttempt, ForgeClusterUnavailable, ForgeDuplicateJSONMemberError, ForgeHTTPError, ForgeTransportError
 from .models import ForgeResponse
 from .options import SAFE_READ_METHODS
@@ -33,6 +35,11 @@ class RoutingStrategy(str, Enum):
     RENDEZVOUS = "rendezvous"
 
 
+def _validate_domain(domain: str) -> None:
+    if not isinstance(domain, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", domain):
+        raise ValueError("Invalid shared_idempotency_domain")
+
+
 @dataclass(frozen=True, slots=True)
 class ForgeEndpoint:
     name: str
@@ -40,8 +47,11 @@ class ForgeEndpoint:
     api_key: str | None = None
     weight: int = 1
     allow_insecure_http: bool = False
+    shared_idempotency_domain: str | None = None
 
     def __post_init__(self) -> None:
+        if self.shared_idempotency_domain is not None:
+            _validate_domain(self.shared_idempotency_domain)
         if not self.name or len(self.name) > 64 or any(character in self.name for character in "\r\n\0"):
             raise ValueError("endpoint name is invalid")
         if type(self.weight) is not int or not 1 <= self.weight <= 100:
@@ -144,11 +154,30 @@ def _unavailable(failures: list[ClusterAttempt], limited: bool) -> ForgeClusterU
     )
 
 
-def _failover_permitted(method: str, options: Mapping[str, Any]) -> bool:
-    if options.get("files") is not None:
-        # Multipart bodies may contain consumed streams and cannot be safely replayed.
-        return False
-    return method.upper() in SAFE_READ_METHODS
+def _failover_plan(
+    endpoints: Sequence[ForgeEndpoint], candidates: list[ForgeEndpoint], method: str, path: str, domain: str | None, options: dict[str, Any]
+) -> tuple[list[ForgeEndpoint], bool]:
+    if options.get("request_id") is None:
+        options["request_id"] = str(uuid.uuid4())
+    if domain is None:
+        return candidates, method.upper() in SAFE_READ_METHODS and options.get("files") is None
+    _validate_domain(domain)
+    if not any(endpoint.shared_idempotency_domain == domain for endpoint in endpoints):
+        raise ValueError("Unknown shared_idempotency_domain")
+    if options.get("retry_idempotent_operation") is not True or options.get("files") is not None:
+        raise ValueError("Shared-domain failover requires explicit transactional RPC replay")
+    if not options["request_id"]:
+        raise ValueError("Shared-domain failover requires a stable request_id")
+    # Keep the same command even if the caller mutates its input after dispatch.
+    options["json_body"] = _operation_snapshot(
+        method.upper(), _relative_path(path), options.get("idempotency_key"), options.get("json_body"), True
+    )
+    if options.get("params") is not None:
+        options["params"] = deepcopy(options["params"])
+    if options.get("headers") is not None:
+        options["headers"] = dict(options["headers"])
+    matching = [endpoint for endpoint in candidates if endpoint.shared_idempotency_domain == domain]
+    return matching, len(matching) > 1
 
 
 def _bounded_values(values: Iterable[T], maximum: int) -> list[T]:
@@ -247,15 +276,18 @@ class ForgeCluster:
             return sorted(candidates, key=score, reverse=True)
         return candidates[offset:] + candidates[:offset]
 
-    def request(self, method: str, path: str, *, routing_key: str | None = None, **kwargs: Any) -> ForgeResponse[Any]:
-        options = dict(kwargs)
-        if options.get("request_id") is None:
-            options["request_id"] = str(uuid.uuid4())
+    def request(
+        self, method: str, path: str, *, routing_key: str | None = None, shared_idempotency_domain: str | None = None, **kwargs: Any
+    ) -> ForgeResponse[Any]:
         budget = ClusterBudget(self._total_timeout, self._max_attempts)
+        options = kwargs
         if self._total_timeout is not None or self._max_attempts is not None:
             options["_budget"] = budget
         failures: list[ClusterAttempt] = []
-        for endpoint in self._ordered(routing_key):
+        candidates, allow_failover = _failover_plan(
+            self.endpoints, self._ordered(routing_key), method, path, shared_idempotency_domain, options
+        )
+        for endpoint in candidates:
             budget.deadline.remaining()
             if budget.attempts == 0:
                 raise _unavailable(failures, True)
@@ -271,7 +303,7 @@ class ForgeCluster:
                     state.finish(generation, self.circuit_breaker, success=None)
                     raise
                 state.finish(generation, self.circuit_breaker, success=False)
-                if not _failover_permitted(method, options):
+                if not allow_failover:
                     raise
                 budget.deadline.last_error = exc
                 budget.deadline.remaining()
@@ -289,6 +321,8 @@ class ForgeCluster:
         *,
         routing_key: str | None = None,
         idempotency_key: str | None = None,
+        retry_idempotent_operation: bool = False,
+        shared_idempotency_domain: str | None = None,
     ) -> ForgeResponse[Any]:
         return self.request(
             "POST",
@@ -296,6 +330,8 @@ class ForgeCluster:
             routing_key=routing_key,
             json_body=dict(payload),
             idempotency_key=idempotency_key,
+            retry_idempotent_operation=retry_idempotent_operation,
+            shared_idempotency_domain=shared_idempotency_domain,
         )
 
     def bulk_create(
@@ -464,15 +500,18 @@ class AsyncForgeCluster:
             self._cursor += 1
         return candidates[offset:] + candidates[:offset]
 
-    async def request(self, method: str, path: str, *, routing_key: str | None = None, **kwargs: Any) -> ForgeResponse[Any]:
-        options = dict(kwargs)
-        if options.get("request_id") is None:
-            options["request_id"] = str(uuid.uuid4())
+    async def request(
+        self, method: str, path: str, *, routing_key: str | None = None, shared_idempotency_domain: str | None = None, **kwargs: Any
+    ) -> ForgeResponse[Any]:
         budget = ClusterBudget(self._total_timeout, self._max_attempts)
+        options = kwargs
         if self._total_timeout is not None or self._max_attempts is not None:
             options["_budget"] = budget
         failures: list[ClusterAttempt] = []
-        for endpoint in await self._ordered(routing_key):
+        candidates, allow_failover = _failover_plan(
+            self.endpoints, await self._ordered(routing_key), method, path, shared_idempotency_domain, options
+        )
+        for endpoint in candidates:
             budget.deadline.remaining()
             if budget.attempts == 0:
                 raise _unavailable(failures, True)
@@ -488,7 +527,7 @@ class AsyncForgeCluster:
                     state.finish(generation, self.circuit_breaker, success=None)
                     raise
                 state.finish(generation, self.circuit_breaker, success=False)
-                if not _failover_permitted(method, options):
+                if not allow_failover:
                     raise
                 budget.deadline.last_error = exc
                 budget.deadline.remaining()
@@ -506,6 +545,8 @@ class AsyncForgeCluster:
         *,
         routing_key: str | None = None,
         idempotency_key: str | None = None,
+        retry_idempotent_operation: bool = False,
+        shared_idempotency_domain: str | None = None,
     ) -> ForgeResponse[Any]:
         return await self.request(
             "POST",
@@ -513,6 +554,8 @@ class AsyncForgeCluster:
             routing_key=routing_key,
             json_body=dict(payload),
             idempotency_key=idempotency_key,
+            retry_idempotent_operation=retry_idempotent_operation,
+            shared_idempotency_domain=shared_idempotency_domain,
         )
 
     async def bulk(

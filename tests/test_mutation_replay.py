@@ -111,3 +111,83 @@ async def test_rpc_contract_does_not_authorize_a_second_ledger(asynchronous):
             with ForgeCluster(endpoints, client_factory=factory) as cluster:
                 cluster.request("POST", "api/demo/v1/rpc/apply", **options)
     assert calls == ["first", "first"]
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("shared", [False, True])
+async def test_cluster_rpc_fails_over_only_within_declared_ledger(asynchronous, shared):
+    payload = {"items": [1]}
+    ledger = {}
+    calls = []
+
+    def factory(endpoint):
+        def handle(request):
+            key = request.headers["Idempotency-Key"]
+            calls.append((endpoint.name, request.headers["X-Request-ID"], key, request.content))
+            if endpoint.name == "first":
+                ledger[key] = request.content
+                payload["items"].append(2)
+                raise httpx.ReadError("reply lost", request=request)
+            assert endpoint.name == "peer"
+            assert ledger[key] == request.content
+            return httpx.Response(200, json={}, headers={"X-Forge-Idempotent-Replay": "true"})
+
+        client = AsyncForgeClient if asynchronous else ForgeClient
+        return client(endpoint.base_url, transport=httpx.MockTransport(handle))
+
+    endpoints = [
+        ForgeEndpoint("other", "https://other.test", shared_idempotency_domain="unrelated"),
+        ForgeEndpoint("first", "https://first.test", shared_idempotency_domain="orders"),
+        ForgeEndpoint("unknown", "https://unknown.test"),
+        ForgeEndpoint("peer", "https://peer.test", shared_idempotency_domain="orders" if shared else None),
+    ]
+    options = dict(idempotency_key="one", retry_idempotent_operation=True, shared_idempotency_domain="orders")
+    try:
+        if asynchronous:
+            async with AsyncForgeCluster(endpoints, client_factory=factory) as cluster:
+                result = await cluster.call_operation("demo", "apply", payload, **options)
+        else:
+            with ForgeCluster(endpoints, client_factory=factory) as cluster:
+                result = cluster.call_operation("demo", "apply", payload, **options)
+    except ForgeTransportError:
+        assert not shared
+    else:
+        assert shared and result.idempotent_replay
+    assert [call[0] for call in calls] == (["first", "peer"] if shared else ["first"])
+    assert len({call[1:] for call in calls}) == len(ledger) == 1
+
+
+@pytest.mark.parametrize("domain", ["", " ", True, " x", "x" * 129])
+def test_invalid_idempotency_domains_fail_closed(domain):
+    with pytest.raises(ValueError):
+        ForgeEndpoint("first", "https://first.test", shared_idempotency_domain=domain)
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"shared_idempotency_domain": "unknown"},
+        {"retry_idempotent_operation": False},
+        {"idempotency_key": None},
+        {"path": "api/demo/v1/rpc/_batch"},
+        {"method": "DELETE"},
+        {"request_id": ""},
+        {"files": {}},
+    ],
+)
+def test_domain_does_not_authorize_nontransactional_requests(override):
+    endpoint = ForgeEndpoint("first", "https://first.test", shared_idempotency_domain="orders")
+
+    def factory(endpoint):
+        return ForgeClient(endpoint.base_url, transport=httpx.MockTransport(lambda _: pytest.fail("invalid replay reached server")))
+
+    options = dict(
+        method="POST",
+        path="api/demo/v1/rpc/apply",
+        json_body={},
+        idempotency_key="once",
+        retry_idempotent_operation=True,
+        shared_idempotency_domain="orders",
+    )
+    with ForgeCluster([endpoint], client_factory=factory) as cluster, pytest.raises(ValueError):
+        cluster.request(**{**options, **override})
