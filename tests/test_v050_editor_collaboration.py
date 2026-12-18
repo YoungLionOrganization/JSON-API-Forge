@@ -63,15 +63,16 @@ def _settings(tmp_path: Path, **overrides) -> Settings:
     return Settings(**values)
 
 
-def _account_app(tmp_path: Path) -> tuple[FastAPI, Settings]:
+def _account_app(tmp_path: Path, *, restored: bool = False) -> tuple[FastAPI, Settings]:
     apps = tmp_path / "app"
-    _project(apps)
+    if not restored:
+        _project(apps)
     settings = _settings(tmp_path)
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'internal.db'}")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        await init_editor_identity(engine, mode="create")
+        await init_editor_identity(engine, mode="validate" if restored else "create")
         app.state.internal_engine = engine
         yield
         await engine.dispose()
@@ -597,3 +598,56 @@ def test_session_inventory_selective_revocation_and_account_isolation(tmp_path):
         assert other["id"] not in str(revocations)
         assert client.delete(f"{path}/{current['id']}", headers=owner).status_code == 204
         assert client.get(path, headers=owner).status_code == 401
+
+
+def test_quiesced_sqlite_restore_preserves_data_files_and_access(tmp_path):
+    import shutil
+    import sqlite3
+    from contextlib import closing
+
+    live, backup, restored = (tmp_path / name for name in ("live", "backup", "restored"))
+    app, _ = _account_app(live)
+    api = "/__forge/editor/v1"
+    payload = b"approved business record"
+    with TestClient(app) as client:
+        owner = {"Authorization": f"Bearer {_founder(client)}"}
+        worker = _register_worker(client, owner)
+        permissions = client.get(f"{api}/capabilities?project=Notes", headers=worker).json()["permissions"]
+        area = client.post(f"{api}/areas", headers=owner, json={"project": "Notes", "name": "Recovery", "visibility": "open"}).json()["id"]
+        upload = client.post(f"{api}/areas/{area}/attachments", headers=owner, files={"upload": ("record.txt", payload, "text/plain")})
+        assert upload.status_code == 201
+        attachment = upload.json()["id"]
+
+    (live / "data").mkdir()
+    with closing(sqlite3.connect(live / "data/notes.db")) as db:
+        db.execute("CREATE TABLE notes (id INTEGER PRIMARY KEY, attachment TEXT)")
+        db.execute("INSERT INTO notes VALUES (1, ?)", (attachment,))
+        db.commit()
+
+    def digests(root):
+        return {p.relative_to(root): hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob("*") if p.is_file()}
+
+    expected = {folder: digests(live / folder) for folder in ("app", "attachments")}
+    for source, target in ((live, backup), (backup, restored)):
+        (target / "data").mkdir(parents=True)
+        for relative in ("internal.db", "data/notes.db"):
+            with closing(sqlite3.connect(source / relative)) as origin, closing(sqlite3.connect(target / relative)) as replica:
+                origin.backup(replica)
+                assert replica.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+                assert replica.execute("PRAGMA foreign_key_check").fetchall() == []
+        for folder, expected_files in expected.items():
+            shutil.copytree(source / folder, target / folder)
+            assert digests(target / folder) == expected_files
+
+    live.rename(tmp_path / "offline")
+    with closing(sqlite3.connect(restored / "data/notes.db")) as db:
+        assert db.execute("SELECT * FROM notes").fetchall() == [(1, attachment)]
+    recovered, _ = _account_app(restored, restored=True)
+    with TestClient(recovered) as client:
+        login = client.post(f"{api}/auth/login", json={"username": "worker.one", "password": "Copper falcon maps quiet valleys 84!"})
+        fresh = {"Authorization": f"Bearer {login.json()['access_token']}"}
+        assert client.get(f"{api}/capabilities?project=Notes", headers=fresh).json()["permissions"] == permissions
+        assert client.get(f"{api}/capabilities?project=Other", headers=fresh).status_code == 403
+        download = client.get(f"{api}/attachments/{attachment}", headers=fresh)
+        assert download.status_code == 200
+        assert hashlib.sha256(download.content).digest() == hashlib.sha256(payload).digest()
