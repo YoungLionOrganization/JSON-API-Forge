@@ -513,6 +513,37 @@ def _register_worker(client, headers):
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
+def test_concurrent_member_edits_cannot_disable_or_reassign_founder(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    app, _ = _account_app(tmp_path)
+    with TestClient(app) as client:
+        headers = {"Authorization": f"Bearer {_founder(client)}"}
+        path = "/__forge/editor/v1/members"
+
+        def founder():
+            members = client.get(path, headers=headers).json()["members"]
+            (owner,) = [m for m in members if m["is_founder"]]
+            return owner
+
+        original = founder()
+        gate = Barrier(2)
+
+        def edit(payload):
+            gate.wait(timeout=5)
+            return client.put(f"{path}/{original['id']}", headers=headers, json=payload).status_code
+
+        disable = {"active": False, "memberships": [], "expected_revision": original["membership_revision"]}
+        reassign = {"memberships": [{"role_id": "00000000-0000-0000-0000-000000000003", "project": "Notes"}]}
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            assert list(pool.map(edit, [disable, reassign])) == [403, 403]
+        current = founder()
+        assert current["active"] and current["id"] == original["id"]
+        assert current["membership_revision"] == original["membership_revision"]
+        assert current["memberships"] == original["memberships"]
+
+
 def test_concurrent_membership_edits_reject_stale_snapshot(tmp_path):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier

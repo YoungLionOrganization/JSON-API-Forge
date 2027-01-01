@@ -109,7 +109,9 @@ Send that value as `expected_revision` in the JSON body of
 `PUT /__forge/editor/v1/members/{user_id}`. On HTTP 409 reload the member and
 review the intervening changes before submitting again. Legacy requests that
 omit the revision remain unconditional. Updates still require management
-permission and must satisfy rank and delegation rules.
+permission and must satisfy rank and delegation rules. The Founder account
+cannot be disabled or reassigned, even if a caller supplies the current
+revision. These changes return 403 and leave the membership unchanged.
 
 ### Active account sessions
 
