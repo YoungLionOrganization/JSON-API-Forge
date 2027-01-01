@@ -17,3 +17,17 @@ Publish the new key with a distinct `kid` before signing with it. Unknown IDs tr
 Set `security.api_key_cache_ttl_seconds` to **0 on every worker** when requests must check the shared database on every authentication. Use a consistent database endpoint. A lookup that starts after revocation commits observes the disabled key. Database failures cannot fall back to cached authorization. The tradeoff is one database read per API key authentication.
 
 With caching enabled (default 2 seconds, maximum 60), revocation clears the local project's cache. Other workers can reuse an earlier successful check until its TTL, measured from the start of the database lookup including pool wait and query time. Slow reads cannot extend the cache window. Revocation does not cancel requests that already started authentication or close established connections.
+
+### Listing project API keys
+
+`GET <prefix>/admin/api-keys` requires `admin.keys.list`. The existing
+`items` field now contains at most 100 records by default. Clients that
+previously assumed one response contained every key must follow
+`next_cursor` until `has_more` is false. The last cursor is null.
+
+Use `limit` (1–200), `enabled` (true or false) and `tenant_id` (exact match).
+For example, start with `?limit=25&enabled=true`. If the response returns
+`next_cursor` 81, request `?limit=25&enabled=true&cursor=81` next.
+The query selects only this project's metadata in descending ID order.
+Newer IDs do not shift subsequent pages. Filter changes during traversal
+can affect membership, so restart to refresh the inventory.

@@ -9,7 +9,7 @@ import math
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from fastapi import BackgroundTasks, Body, Depends, File, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import BackgroundTasks, Body, Depends, File, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
@@ -193,10 +193,23 @@ def register_project_routes(*, app, runtime, principal_for, require, hide_intern
         return created
 
     @hidden_route(app.get(f"{prefix}/admin/api-keys", tags=[f"{project.slug}:admin"], name=f"{project.slug}_list_keys"))
-    async def admin_list_keys(request: Request, _rt=runtime, _project=project):
+    async def admin_list_keys(
+        request: Request,
+        limit: int = Query(100, ge=1, le=200),
+        cursor: int | None = Query(None, ge=1, le=2**63 - 1),
+        enabled: bool | None = None,
+        tenant_id: str | None = Query(None, max_length=128),
+        _rt=runtime,
+        _project=project,
+    ):
         principal = await principal_for(request, _rt)
         require(principal, "admin.keys.list")
-        return {"items": await list_api_keys(app.state.internal_engine, _project.slug)}
+        rows = await list_api_keys(
+            app.state.internal_engine, _project.slug, limit=limit + 1, cursor=cursor, enabled=enabled, tenant_id=tenant_id
+        )
+        has_more = len(rows) > limit
+        items = rows[:limit]
+        return {"items": items, "has_more": has_more, "next_cursor": items[-1]["id"] if has_more else None}
 
     @hidden_route(app.delete(f"{prefix}/admin/api-keys/{{key_id}}", tags=[f"{project.slug}:admin"], name=f"{project.slug}_revoke_key"))
     async def admin_revoke_key(key_id: int, request: Request, _rt=runtime, _project=project):

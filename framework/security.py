@@ -660,18 +660,21 @@ async def revoke_api_key(engine, project_slug, key_id):
     return bool(result.rowcount)
 
 
-async def list_api_keys(engine, project_slug):
+async def list_api_keys(engine, project_slug, *, limit=100, cursor=None, enabled=None, tenant_id=None):
+    # The HTTP route requests one extra row to determine whether a page follows.
+    if type(limit) is not int or not 1 <= limit <= 201:
+        raise ValueError("Invalid API key inventory fetch limit")
+    keys = api_keys_table.c
+    query = select(*(column for column in keys if column.name != "key_hash")).where(keys.project_slug == project_slug)
+    if cursor is not None:
+        query = query.where(keys.id < cursor)
+    if enabled is not None:
+        query = query.where(keys.enabled.is_(enabled))
+    if tenant_id is not None:
+        query = query.where(keys.tenant_id == tenant_id)
     async with engine.connect() as conn:
-        rows = (
-            (
-                await conn.execute(
-                    select(api_keys_table).where(api_keys_table.c.project_slug == project_slug).order_by(api_keys_table.c.id.desc())
-                )
-            )
-            .mappings()
-            .all()
-        )
-    return [_api_key_metadata(row) for row in rows]
+        rows = (await conn.execute(query.order_by(keys.id.desc()).limit(limit))).mappings().all()
+        return [_api_key_metadata(row) for row in rows]
 
 
 def issue_jwt(
