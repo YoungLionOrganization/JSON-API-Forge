@@ -48,7 +48,7 @@ Primary references: [source architecture](docs/01-Architecture.md), [config](doc
 
 ### 1.1 Resolve overlapping prefixes
 
-**Implementation / acceptance:** Longest normalized matching project prefix, segment boundary and reserved management paths; test /a, /a/b, /ab, root and unknown paths without cross-tenant dispatch.
+**Implementation / acceptance:** Longest normalized matching project prefix, segment boundary and reserved management paths; test /a, /a/b, /ab, root and unknown paths without cross-tenant dispatch. **Verification evidence:** On `e744b4cca1b00847d4f7b058c14c084231d9f4bd` (Linux, CPython 3.12.14), `python -m pytest -q tests/test_project_prefixes.py` passed as part of a 50-test selection. `framework/config.py` and `framework/runtime.py` — Both lookup orders chose the longest whole segment for /a, /a/b and /ab. Root, management and unknown paths selected no tenant. Strict loading rejected conflicts and resilient loading isolated both owners while keeping /ab. The nested lookup case uses a programmatic configuration. [Main CI passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53181881314).
 
 ### 1.2 Reject invalid config before route availability
 
@@ -268,7 +268,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framew
 - Add regression tests and document behavior/configuration where applicable.
 - Keep unrelated changes out of the PR; run component CI.
 
-This is a static-review finding; reproduce and confirm scope before changing behavior. Do not treat the priority as a verified CVSS rating.
+**Verification evidence:** On `e744b4cca1b00847d4f7b058c14c084231d9f4bd` (Linux, CPython 3.12.14), `python -m pytest -q tests/test_v051_reload.py` passed as part of a 50-test selection. `framework/reload.py` and `docs/44-Development-Reload-and-App-Isolation.md` — An injected connection refusal kept the prior runtime available. The watcher applied the new configuration without another edit and cleared the error. Fake time verified the last attempt and three retries with 1, 2 and 4 second delays. No external outage was induced. [Main CI passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53181881314).
 
 ### 4.8 Bound retired-generation drain time
 
@@ -288,7 +288,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framew
 - Add regression tests and document behavior/configuration where applicable.
 - Keep unrelated changes out of the PR; run component CI.
 
-This is a static-review finding; reproduce and confirm scope before changing behavior. Do not treat the priority as a verified CVSS rating.
+**Verification evidence:** On `e744b4cca1b00847d4f7b058c14c084231d9f4bd` (Linux, CPython 3.12.14), `python -m pytest -q tests/test_v051_reload.py` passed as part of a 50-test selection. `framework/reload.py` and `docs/44-Development-Reload-and-App-Isolation.md` — The third swap waited for slots held by HTTP and WebSocket streams. Both cleaned up against live services after a 0.1 s test grace and the next attempt succeeded. Ordinary requests finished during shutdown. The reload_drain metric times cooperative cleanup, which has no hard limit for code that ignores cancellation. [Main CI passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53181881314).
 
 ### 4.9 Recover from retired-generation disposal errors
 
@@ -308,7 +308,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framew
 - Add regression tests and document behavior/configuration where applicable.
 - Keep unrelated changes out of the PR; run component CI.
 
-This is a static-review finding; reproduce and confirm scope before changing behavior. Do not treat the priority as a verified CVSS rating.
+**Verification evidence:** On `e744b4cca1b00847d4f7b058c14c084231d9f4bd` (Linux, CPython 3.12.14), `python -m pytest -q tests/test_v051_reload.py` passed as part of a 50-test selection. `framework/reload.py` and `docs/44-Development-Reload-and-App-Isolation.md` — An injected retired close failure logged its exception type without its message. The watcher stayed alive and served value 3 after the next edit. Recovery does not establish that an external driver released resources after a failed close. [Main CI passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53181881314).
 
 ### 4.10 Coordinate configuration generations across workers
 

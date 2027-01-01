@@ -28,7 +28,7 @@ Dependencies: 1→2→4; 5/6/11→7/9; 3 before mutation replay; 10/11/14/15 bef
 ### 1. Configuration and route resolution (P0)
 
 - [ ] 1.0 Configuration and route resolution — [Architecture L41–L47](ARCHITECTURE.md#L41-L47)
-  - [ ] 1.1 Resolve overlapping prefixes — [Architecture L49–L51](ARCHITECTURE.md#L49-L51)
+  - [x] 1.1 Resolve overlapping prefixes — [Architecture L49–L51](ARCHITECTURE.md#L49-L51)
   - [ ] 1.2 Reject invalid config before route availability — [Architecture L53–L55](ARCHITECTURE.md#L53-L55)
   - [ ] 1.3 Define manifest and fragment ownership — [Architecture L57–L59](ARCHITECTURE.md#L57-L59)
   - [ ] 1.4 Validate merge rules and conflict semantics — [Architecture L61–L63](ARCHITECTURE.md#L61-L63)
@@ -75,9 +75,9 @@ Dependencies: 1→2→4; 5/6/11→7/9; 3 before mutation replay; 10/11/14/15 bef
   - [ ] 4.4 Separate reload triggers — [Architecture L241–L243](ARCHITECTURE.md#L241-L243)
   - [ ] 4.5 Qualify add disable remove and rollback — [Architecture L245–L247](ARCHITECTURE.md#L245-L247)
   - [ ] 4.6 Keep reload resource use bounded — [Architecture L249–L251](ARCHITECTURE.md#L249-L251)
-  - [ ] 4.7 Reload transient failures need bounded retry — [#39](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/39) — [Architecture L253–L271](ARCHITECTURE.md#L253-L271)
-  - [ ] 4.8 Bound retired-generation drain time — [#40](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/40) — [Architecture L273–L291](ARCHITECTURE.md#L273-L291)
-  - [ ] 4.9 Recover from retired-generation disposal errors — [#41](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/41) — [Architecture L293–L311](ARCHITECTURE.md#L293-L311)
+  - [x] 4.7 Reload transient failures need bounded retry — [#39](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/39) — [Architecture L253–L271](ARCHITECTURE.md#L253-L271)
+  - [x] 4.8 Bound retired-generation drain time — [#40](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/40) — [Architecture L273–L291](ARCHITECTURE.md#L273-L291)
+  - [x] 4.9 Recover from retired-generation disposal errors — [#41](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/41) — [Architecture L293–L311](ARCHITECTURE.md#L293-L311)
   - [ ] 4.10 Coordinate configuration generations across workers — [#42](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/42) — [Architecture L313–L331](ARCHITECTURE.md#L313-L331)
 
 ### 5. SQL engine registry and pool lifecycle (P0)
