@@ -730,12 +730,16 @@ class ProjectConfig(ForgeModel):
             first = declarations.setdefault((resource.database, resource.table), resource)
             if first is resource:
                 continue
-            if first.columns.keys() != resource.columns.keys() or any(
-                spec.model_dump_json() != first.columns[name].model_dump_json() for name, spec in resource.columns.items()
-            ):
+            differing = first.columns.keys() ^ resource.columns.keys()
+            differing.update(
+                name
+                for name in first.columns.keys() & resource.columns.keys()
+                if first.columns[name].model_dump_json() != resource.columns[name].model_dump_json()
+            )
+            if differing:
                 raise ValueError(
                     f"Conflicting declarations for {resource.database!r}.{resource.table!r} "
-                    f"in resources {first.path!r} and {resource.path!r}"
+                    f"in resources {first.path!r} and {resource.path!r}; differing columns: {sorted(differing)}"
                 )
         return self
 

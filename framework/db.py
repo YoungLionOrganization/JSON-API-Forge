@@ -239,6 +239,11 @@ async def _rollback_registry(engines: dict[str, AsyncEngine]) -> None:
 async def build_registry(project: ProjectConfig) -> DatabaseRegistry:
     # Feature packs and programmatic changes can follow initial validation.
     project.validate_shared_tables()
+    for resource in project.resources:
+        if resource.enabled and resource.auto_create and not resource.columns:
+            database = project.databases.get(resource.database)
+            if database is not None and database.support_schema_mode == "create":
+                raise RuntimeError(f"Resource {resource.path!r} uses auto_create but has no columns")
     engines = {}
     metadata_map = {}
     tables = {}

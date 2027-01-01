@@ -12,3 +12,10 @@ actual identity and active cursor types and verifies that declared columns
 exist in both create and validate modes. A mismatch stops registration
 without altering the existing table. Use an operator-reviewed migration.
 Non-key type, length, default and index drift still require independent checks.
+
+Enabled auto-create resources that share a database alias and table must
+agree on column names, types, constraints and defaults, in any order. They
+can have different permissions and projections. The diagnostic names the
+conflicting columns without printing their defaults. In create mode the
+registry checks for empty declarations before allocating any engines, so
+a later empty resource cannot leave an earlier table behind.
