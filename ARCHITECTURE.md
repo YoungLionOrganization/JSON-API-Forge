@@ -1386,7 +1386,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framew
 - Add focused regression coverage and document new behavior.
 - Pass main CI with a reviewable, isolated PR.
 
-Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
+**Verification evidence:** At `aac8b09b70ab9af51640a58fecb62ba171864ad6` (Linux CPython 3.12.14), `python -m pytest -q tests/test_v050_editor_collaboration.py` passed all 15 tests. Two SQLite writers using the same membership revision received 204 and 409. Only the winning assignment persisted. Concurrent conditional disable and unconditional reassignment of the Founder both returned 403 with the original revision, membership and active status intact. See `framework/editor_identity.py:replace_memberships` and `docs/42-Editor-Control-Plane.md`. Legacy edits to other accounts remain unconditional. Server-side row locking on other databases was not exercised in this fixture. [Main CI passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53182386495).
 
 ## 22.0 Collaboration messages notes attachments
 

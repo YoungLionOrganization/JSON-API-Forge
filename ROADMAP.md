@@ -278,7 +278,7 @@ Dependencies: 1→2→4; 5/6/11→7/9; 3 before mutation replay; 10/11/14/15 bef
   - [x] 21.7 Support Editor session inventory and revocation — [#77](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/77) — [Architecture L1311–L1329](ARCHITECTURE.md#L1311-L1329)
   - [ ] 21.8 Implement Editor credential recovery policy — [#78](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/78) — [Architecture L1331–L1349](ARCHITECTURE.md#L1331-L1349)
   - [ ] 21.9 Bound Editor collaboration login attempt retention — [#79](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/79) — [Architecture L1351–L1369](ARCHITECTURE.md#L1351-L1369)
-  - [ ] 21.10 Make Editor membership updates concurrency-safe — [#80](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/80) — [Architecture L1371–L1389](ARCHITECTURE.md#L1371-L1389)
+  - [x] 21.10 Make Editor membership updates concurrency-safe — [#80](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/80) — [Architecture L1371–L1389](ARCHITECTURE.md#L1371-L1389)
 
 ### 22. Collaboration messages notes attachments (P1)
 
