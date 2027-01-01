@@ -4,7 +4,7 @@ Forge separates **declarative configuration**, **project runtime services**, **r
 
 `framework/config.py` owns strict typed configuration and merge validation. `framework/runtime.py` owns the lifecycle of SQL registries, Mongo registries, cache, rate limiting, event hubs, data-source managers and media stores. `framework/routers/project.py` turns one validated `ProjectConfig` into FastAPI routes. `framework/factory.py` owns the process application, middleware, health/readiness/metrics and shared internal metadata database.
 
-This separation matters because a failure while opening project services must clean up resources already created; runtime startup is treated transactionally at process scope. Projects are looked up by their API prefix, including the longest matching prefix when prefixes overlap.
+This separation matters because a failure while opening project services must clean up resources already created; runtime startup is treated transactionally at process scope. The loaders reject overlapping project prefixes. Runtime lookups use the longest complete path prefix for both project identity and request limits, including when a caller constructs a configuration in memory.
 
 The architecture deliberately avoids a second “compiled configuration language.” JSON describes bounded primitives. Complex business rules should be a named SQL/RPC operation or Python hook rather than an opaque generic expression system.
 

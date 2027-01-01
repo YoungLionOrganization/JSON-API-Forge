@@ -16,7 +16,7 @@ from .settings import settings
 
 _ENV_PATTERN = re.compile(r"^\$env:([A-Z0-9_]+)(?::-(.*))?$")
 _SLUG_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
-_ROUTE_SEGMENT_PATTERN = re.compile(r"^[A-Za-z0-9._~{}:-]+$")
+_PREFIX_SEGMENT_PATTERN = re.compile(r"^[A-Za-z0-9._~:-]+$")
 _HEADER_PATTERN = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 _RESERVED_APP_DIRECTORIES = frozenset({"config", "data", "hooks", "plugins", "schemas"})
 
@@ -786,7 +786,7 @@ class ProjectConfig(ForgeModel):
             raise ValueError("api_prefix overlaps a reserved Forge service namespace")
         if "\\" in self.api_prefix or "?" in self.api_prefix or "#" in self.api_prefix or ".." in self.api_prefix:
             raise ValueError("api_prefix must be a normalized URL path without traversal, query or fragment syntax")
-        if any(not _ROUTE_SEGMENT_PATTERN.fullmatch(segment) for segment in self.api_prefix.split("/") if segment):
+        if any(segment == "." or not _PREFIX_SEGMENT_PATTERN.fullmatch(segment) for segment in self.api_prefix[1:].split("/")):
             raise ValueError("api_prefix contains an invalid URL path segment")
         if self.cors_allow_credentials and "*" in self.cors_origins:
             raise ValueError("cors_allow_credentials=true cannot be combined with wildcard origin")
