@@ -38,6 +38,14 @@ Both clients require the v1 response fields from main. The exact `jfe_session_` 
 
 The synchronous client snapshots credentials and their revision together under a lock. No session lock is held during HTTP I/O. A late logout or authenticated 401 can clear only the session it used. Sharing a client still means sharing one active account. Use separate clients for independent users, require a thread-safe transport and finish all requests before closing. Keep async clients on one event loop.
 
+An authenticated HTTP 401 raises `ForgeSessionExpired`, which can be caught
+as either `ForgeHTTPError` or `ForgeSessionError`. Catch the specific type
+first if you handle them differently. The error describes the session used
+by that request. A newer login remains active. Check `client.has_session`
+before prompting for sign-in and review any interrupted write before retrying.
+A forbidden operation (403) or a failed login (401) still raises
+`ForgeHTTPError` and leaves an existing session in place.
+
 ## Active Editor sessions
 
 Both clients support `sessions(limit=50, offset=0)` for a single page of active sessions. Use limits from 1 to 200 and offsets from 0 to 1,000,000. The result contains `sessions` and `has_more`. Pass the selected record’s opaque `id` to `revoke_session(session_id)`. Never pass the bearer token. The server decides whether either method can target another account through `user_id`.

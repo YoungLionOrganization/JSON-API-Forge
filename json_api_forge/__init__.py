@@ -20,6 +20,7 @@ from .errors import (
     ForgePaginationLimit,
     ForgeResponseTooLarge,
     ForgeSessionError,
+    ForgeSessionExpired,
     ForgeTransportError,
 )
 from .models import ForgePage, ForgeResponse, JsonObject, RequestAttempt
@@ -47,6 +48,7 @@ __all__ = [
     "ForgeResponse",
     "ForgeResponseTooLarge",
     "ForgeSessionError",
+    "ForgeSessionExpired",
     "ForgeTransportError",
     "JsonObject",
     "RequestAttempt",

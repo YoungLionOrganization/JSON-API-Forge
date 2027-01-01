@@ -5,7 +5,7 @@ import asyncio
 import httpx
 import pytest
 
-from json_api_forge import AsyncEditorControlPlaneClient, ForgeHTTPError, ForgeSessionError
+from json_api_forge import AsyncEditorControlPlaneClient, ForgeSessionError, ForgeSessionExpired
 
 OLD_SESSION = "jfe_session_" + "A" * 48
 NEW_SESSION = "jfe_session_" + "B" * 48
@@ -30,7 +30,7 @@ async def test_old_unauthorized_request_cannot_clear_new_session() -> None:
         await started.wait()
         client.set_session_token(NEW_SESSION)
         release.set()
-        with pytest.raises(ForgeHTTPError):
+        with pytest.raises(ForgeSessionExpired):
             await previous
         assert client.has_session
         assert (await client.profile()).data["username"] == "new account"
@@ -123,6 +123,6 @@ async def test_current_unauthorized_request_clears_only_current_session() -> Non
         "https://forge.test", transport=httpx.MockTransport(lambda _: httpx.Response(401, json={"detail": "expired"}))
     ) as client:
         client.set_session_token(NEW_SESSION)
-        with pytest.raises(ForgeHTTPError):
+        with pytest.raises(ForgeSessionExpired):
             await client.profile()
         assert not client.has_session

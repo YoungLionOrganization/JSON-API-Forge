@@ -25,7 +25,7 @@ from .client import (
     _segment,
     _validate_response_budget,
 )
-from .errors import ForgeHTTPError, ForgeSessionError
+from .errors import ForgeHTTPError, ForgeSessionError, ForgeSessionExpired
 from .models import ForgeResponse, JsonObject
 
 _PREFIX = "__forge/editor/v1"
@@ -474,7 +474,9 @@ class EditorControlPlaneClient(_ControlPlaneBase):
                 max_response_bytes=max_response_bytes,
             )
         except ForgeHTTPError as exc:
-            clear = clear or (authenticated and exc.status_code == 401)
+            if authenticated and exc.status_code == 401:
+                clear = True
+                raise ForgeSessionExpired(exc.status_code, exc.detail, exc.request_id, exc.retry_after) from exc
             raise
         finally:
             if clear:
@@ -774,8 +776,11 @@ class AsyncEditorControlPlaneClient(_ControlPlaneBase):
                 max_response_bytes=max_response_bytes,
             )
         except ForgeHTTPError as exc:
-            if authenticated and exc.status_code == 401 and revision == self._session_revision:
-                self.clear_session()
+            if authenticated and exc.status_code == 401:
+                with self._session_lock:
+                    if revision == self._session_revision:
+                        self.clear_session()
+                raise ForgeSessionExpired(exc.status_code, exc.detail, exc.request_id, exc.retry_after) from exc
             raise
 
     async def setup_status(self) -> ForgeResponse[JsonObject]:

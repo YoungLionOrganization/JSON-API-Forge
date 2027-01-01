@@ -13,6 +13,7 @@ from json_api_forge import (
     ForgeHTTPError,
     ForgeResponse,
     ForgeSessionError,
+    ForgeSessionExpired,
 )
 
 SESSION = "jfe_session_9M2vK7pQ4xR8sT6wY3nC5aH1dL0uB7eF9qA2sD4gH6jK8mN"
@@ -509,7 +510,9 @@ async def test_session_inventory_and_selective_revocation(asynchronous, outcome)
         if outcome == "rotate":
             client.set_session_token("jfe_session_" + "B" * 48)
         if outcome in ("expired", "forbidden"):
-            return httpx.Response(401 if outcome == "expired" else 403, json={"detail": "denied"})
+            return httpx.Response(
+                401 if outcome == "expired" else 403, json={"detail": "denied"}, headers={"X-Request-ID": "trace", "Retry-After": "3"}
+            )
         return httpx.Response(204)
 
     async def invoke(method, *args, **kwargs):
@@ -526,6 +529,11 @@ async def test_session_inventory_and_selective_revocation(asynchronous, outcome)
             with pytest.raises(ForgeHTTPError) as error:
                 await invoke(client.revoke_session, current)
             assert error.value.status_code == (401 if outcome == "expired" else 403)
+            assert isinstance(error.value, ForgeSessionExpired) == (outcome == "expired")
+            assert isinstance(error.value, ForgeSessionError) == (outcome == "expired")
+            assert error.value.detail == "denied"
+            assert error.value.request_id == "trace"
+            assert error.value.retry_after == "3"
         else:
             assert (await invoke(client.revoke_session, current)).status_code == 204
         assert client.has_session == (outcome in ("rotate", "forbidden"))

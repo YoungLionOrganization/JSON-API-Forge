@@ -4,7 +4,7 @@ from threading import Event
 import httpx
 import pytest
 
-from json_api_forge import EditorControlPlaneClient, ForgeHTTPError, ForgeSessionError
+from json_api_forge import EditorControlPlaneClient, ForgeSessionError, ForgeSessionExpired
 
 OLD = "jfe_session_" + "A" * 48
 NEW = "jfe_session_" + "B" * 48
@@ -47,6 +47,6 @@ def test_inflight_response_cannot_replace_or_clear_new_credentials(operation):
         if operation == "logout":
             assert pending.result().status_code == 204
         else:
-            with pytest.raises(ForgeSessionError if operation == "login" else ForgeHTTPError):
+            with pytest.raises(ForgeSessionError if operation == "login" else ForgeSessionExpired):
                 pending.result()
         assert client.profile().data["username"] == "new"

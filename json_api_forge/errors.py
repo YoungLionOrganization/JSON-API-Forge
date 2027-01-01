@@ -92,3 +92,7 @@ class ForgeHTTPError(ForgeError):
 
 class ForgeDuplicateJSONMemberError(ForgeHTTPError):
     """The response contained ambiguous duplicate JSON object members."""
+
+
+class ForgeSessionExpired(ForgeHTTPError, ForgeSessionError):
+    """The server rejected the session used by this control-plane request."""

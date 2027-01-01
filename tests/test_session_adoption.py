@@ -57,8 +57,9 @@ async def test_session_changes_only_on_valid_authentication(operation, args, asy
             assert OLD not in repr(failure.value)
             await run("profile")
         status, payload = 401, {"detail": "denied"}
-        with pytest.raises(ForgeHTTPError):
+        with pytest.raises(ForgeHTTPError) as denied:
             await run(operation, *args)
+        assert not isinstance(denied.value, ForgeSessionError)
         await run("profile")
         status, payload = 200, VALID
         response = await run(operation, *args)
