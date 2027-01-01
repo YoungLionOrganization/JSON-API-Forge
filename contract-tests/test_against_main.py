@@ -109,6 +109,15 @@ def test_python_sdk_against_main_control_plane(tmp_path: Path) -> None:
                                 await worker.sessions()
                             assert revoked.value.status_code == 401 and not worker.has_session and control.has_session
                             await worker.login("sdk.worker", "Copper falcon maps quiet valleys 84!")
+                            assert (await control.revoke_all_sessions(user_id=member["id"])).status_code == 204
+                            assert control.has_session
+                            with pytest.raises(ForgeHTTPError) as revoked_all:
+                                await worker.profile()
+                            assert revoked_all.value.status_code == 401 and not worker.has_session
+                            await worker.login("sdk.worker", "Copper falcon maps quiet valleys 84!")
+                            assert (await worker.revoke_all_sessions()).status_code == 204
+                            assert not worker.has_session
+                            await worker.login("sdk.worker", "Copper falcon maps quiet valleys 84!")
                         revision = member["membership_revision"]
                         updated = await control.update_member(member["id"], [], expected_revision=revision)
                         assert updated.status_code == 204

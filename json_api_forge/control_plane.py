@@ -456,6 +456,7 @@ class EditorControlPlaneClient(_ControlPlaneBase):
         files: Mapping[str, Any] | None = None,
         params: Mapping[str, Any] | None = None,
         authenticated: bool = True,
+        revoke_self: bool = False,
         logout: bool = False,
         extra_headers: Mapping[str, str] | None = None,
         expect_json: bool = True,
@@ -467,7 +468,7 @@ class EditorControlPlaneClient(_ControlPlaneBase):
             with self._session_lock:
                 revision = self._session_revision
                 headers = self._headers(authenticated=authenticated, extra=extra_headers)
-            return self._transport.request(
+            response = self._transport.request(
                 method,
                 path,
                 json_body=json_body,
@@ -477,6 +478,9 @@ class EditorControlPlaneClient(_ControlPlaneBase):
                 expect_json=expect_json,
                 max_response_bytes=max_response_bytes,
             )
+            if revoke_self and response.status_code == 204:
+                clear = True
+            return response
         except ForgeHTTPError as exc:
             if authenticated and exc.status_code == 401:
                 clear = True
@@ -537,6 +541,15 @@ class EditorControlPlaneClient(_ControlPlaneBase):
         if response.status_code == 204:
             self._session_revoked(session_id, revision)
         return response
+
+    def revoke_all_sessions(self, *, user_id: str | None = None) -> ForgeResponse[Any]:
+        return self._request(
+            "POST",
+            _control_path("auth", "sessions", "revoke-all"),
+            params=_session_scope(user_id),
+            expect_json=False,
+            revoke_self=user_id is None,
+        )
 
     def logout(self) -> ForgeResponse[Any]:
         return self._request("POST", _control_path("auth", "logout"), expect_json=False, logout=True)
@@ -765,22 +778,30 @@ class AsyncEditorControlPlaneClient(_ControlPlaneBase):
         files: Mapping[str, Any] | None = None,
         params: Mapping[str, Any] | None = None,
         authenticated: bool = True,
+        revoke_self: bool = False,
         extra_headers: Mapping[str, str] | None = None,
         expect_json: bool = True,
         max_response_bytes: int | None = None,
     ) -> ForgeResponse[Any]:
-        revision = self._session_revision
+        with self._session_lock:
+            revision = self._session_revision
+            headers = self._headers(authenticated=authenticated, extra=extra_headers)
         try:
-            return await self._transport.request(
+            response = await self._transport.request(
                 method,
                 path,
                 json_body=json_body,
                 files=files,
                 params=params,
-                headers=self._headers(authenticated=authenticated, extra=extra_headers),
+                headers=headers,
                 expect_json=expect_json,
                 max_response_bytes=max_response_bytes,
             )
+            if revoke_self and response.status_code == 204:
+                with self._session_lock:
+                    if revision == self._session_revision:
+                        self.clear_session()
+            return response
         except ForgeHTTPError as exc:
             if authenticated and exc.status_code == 401:
                 with self._session_lock:
@@ -847,6 +868,15 @@ class AsyncEditorControlPlaneClient(_ControlPlaneBase):
         if response.status_code == 204:
             self._session_revoked(session_id, revision)
         return response
+
+    async def revoke_all_sessions(self, *, user_id: str | None = None) -> ForgeResponse[Any]:
+        return await self._request(
+            "POST",
+            _control_path("auth", "sessions", "revoke-all"),
+            params=_session_scope(user_id),
+            expect_json=False,
+            revoke_self=user_id is None,
+        )
 
     async def logout(self) -> ForgeResponse[Any]:
         revision = self._session_revision

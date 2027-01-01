@@ -628,3 +628,46 @@ async def test_async_large_attachment_budget_is_independent(tmp_path):
         target = tmp_path / "download"
         await client.download_attachment("one", target)
         assert target.read_bytes() == b"ok"
+
+
+@pytest.mark.parametrize("asynchronous", [True, False])
+@pytest.mark.parametrize("outcome", ["self", "rotate", "other", "forbidden", "missing", "expired"])
+async def test_revoke_all_sessions_clears_only_the_revoked_credentials(asynchronous, outcome):
+    calls = []
+
+    def handler(request):
+        calls.append(request.method)
+        assert request.url.path == "/__forge/editor/v1/auth/sessions/revoke-all"
+        assert request.headers["Authorization"] == f"Bearer {SESSION}"
+        assert request.content == b""
+        assert dict(request.url.params) == ({"user_id": "worker"} if outcome in {"other", "forbidden"} else {})
+        if outcome == "rotate":
+            client.set_session_token("jfe_session_" + "B" * 48)
+        code = {"expired": 401, "forbidden": 403, "missing": 404}.get(outcome)
+        return httpx.Response(code, json={"detail": "unavailable"}) if code else httpx.Response(204)
+
+    async def exercise():
+        client.set_session_token(SESSION)
+
+        async def send(user_id):
+            result = client.revoke_all_sessions(user_id=user_id)
+            return await result if asynchronous else result
+
+        with pytest.raises(ValueError, match="account ID"):
+            await send(SESSION)
+        if outcome in {"expired", "forbidden", "missing"}:
+            with pytest.raises(ForgeHTTPError) as exc:
+                await send("worker" if outcome == "forbidden" else None)
+            assert exc.value.status_code == {"expired": 401, "forbidden": 403, "missing": 404}[outcome]
+        else:
+            assert (await send("worker" if outcome == "other" else None)).status_code == 204
+        assert calls == ["POST"]
+        assert client.has_session == (outcome not in {"self", "expired"})
+
+    transport = httpx.MockTransport(handler)
+    if asynchronous:
+        async with AsyncEditorControlPlaneClient("https://forge.test", transport=transport) as client:
+            await exercise()
+    else:
+        with EditorControlPlaneClient("https://forge.test", transport=transport) as client:
+            await exercise()
