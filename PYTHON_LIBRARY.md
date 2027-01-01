@@ -200,6 +200,14 @@ async with AsyncYoungLionForgeClient.connect("https://forge.example.com") as for
     profiles = result.to_json_value()
 ```
 
+## HTTPX compatibility checks
+
+The distribution job requires two clean installations of the SDK. One pins
+HTTPX 0.28.0. The other lets pip resolve the newest stable version allowed
+by the SDK metadata. Each job logs the installed version and import path,
+then runs the SDK suite outside the source tree. The loopback HTTP tests
+hold a response open to check pool contention, cancellation and reuse.
+
 ## Release artifacts
 
 The GitHub Action performs:

@@ -135,6 +135,40 @@ jobs:
       - run: python -m pytest -q tests
       - run: python -m pip check
 
+  httpx:
+    name: Installed SDK / HTTPX ${{ matrix.boundary }}
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {boundary: minimum, requirement: "httpx==0.28.0"}
+          - {boundary: latest, requirement: "httpx"}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Exercise the installed wheel outside the checkout
+        env:
+          HTTPX_REQUIREMENT: ${{ matrix.requirement }}
+        run: |
+          set -euo pipefail
+          probe="$(mktemp -d)"
+          python -m venv "$probe/env"
+          py="$probe/env/bin/python"
+          "$py" -m pip install --upgrade ".[dev]" "$HTTPX_REQUIREMENT"
+          "$py" -m pip check
+          cp -r tests scripts pyproject.toml ROADMAP.md ARCHITECTURE.md "$probe/"
+          cd "$probe"
+          "$py" -I -c 'import httpx, json_api_forge; print(httpx.__version__, json_api_forge.__file__)'
+          "$py" -I -m pytest -q tests
+
   contract:
     name: SDK contract against main
     needs: preflight
@@ -249,7 +283,7 @@ jobs:
 
   artifacts:
     name: Reproducible PyPI distributions and source bundle
-    needs: [test, contract, platform-installs, coverage]
+    needs: [test, httpx, contract, platform-installs, coverage]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
