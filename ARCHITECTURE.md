@@ -1041,7 +1041,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/Editor/edit
 - Add focused Qt regression tests; verify Windows, Linux and macOS behavior where relevant.
 - Preserve backward compatibility or document migration; pass Editor CI with an isolated PR.
 
-Static-review finding: reproduce and validate before changing behavior. Priority is engineering impact, not CVSS.
+**Verification evidence:** [Editor build 50317706752](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/50317706752) passed on 4c5b74413ad6b400d9228b871878174748ac8bef. The six native Linux, macOS and Windows jobs passed CTest in Release mode. Linux x64 and macOS Intel logs confirm both rows of editor/tests/tst_editor_ui.cpp::expiredSessionPreservesEdits. With a delayed local HTTP 401 the dirty text and base revision survive, navigation stops, login restores reads, and only fresh capabilities restore writes. The server sees one PUT for the interrupted write and zero for the read. This exercises the Qt fixture, not a deployed authentication provider.
 
 ## 13.0 Project browser navigation and remote validation
 

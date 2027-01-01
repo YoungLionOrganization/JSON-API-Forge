@@ -179,7 +179,7 @@ Dependencies: 2/3→4; 3/7→8/9; 10/11→12→13–18; 20/21→22/23; 19→27 s
   - [ ] 12.4 Handle 401 and expired credentials — [Architecture L1014–L1016](ARCHITECTURE.md#L1014-L1016)
   - [ ] 12.5 Qualify logout and disconnect — [Architecture L1018–L1020](ARCHITECTURE.md#L1018-L1020)
   - [ ] 12.6 Keep UI permission hints nonauthoritative — [Architecture L1022–L1024](ARCHITECTURE.md#L1022-L1024)
-  - [ ] 12.7 Make authentication expiry recovery preserve unsaved work — [#169](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/169) — [Architecture L1026–L1044](ARCHITECTURE.md#L1026-L1044)
+  - [x] 12.7 Make authentication expiry recovery preserve unsaved work — [#169](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/169) — [Architecture L1026–L1044](ARCHITECTURE.md#L1026-L1044)
 
 ### 13. Project browser navigation and remote validation (P1)
 
