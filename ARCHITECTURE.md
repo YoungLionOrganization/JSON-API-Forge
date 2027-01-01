@@ -364,9 +364,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Reported context / source:**
 
-Response budget uses int coercion and a minimum without a documented upper ceiling; accidental extreme values can defeat the resource budget.
+PR #209 replaced integer coercion with exact byte counts. The constructor ceiling covers both the client default and request overrides. Control-plane file transfers retain their separate allowance.
 
-Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-library/json_api_forge/client.py#L306-L369
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/6a631a807d511d54f695338e5773948779e84714/json_api_forge/client.py#L281-L292
 
 **Required verification:**
 
@@ -374,7 +374,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-libr
 - Cover sync/async parity where applicable and document compatibility implications.
 - Add focused regression tests and pass SDK CI; keep the PR independently reviewable.
 
-Static review: confirm behavior before implementation. Priority is an engineering impact estimate, not CVSS.
+**Verification evidence:** On Linux CPython 3.12.14, 26 of 30 budget cases failed against dcd313f. On 6a631a807d511d54f695338e5773948779e84714, `python -m pytest -q tests/test_response_budget.py tests/test_python_control_plane.py tests/test_session_adoption.py` passed 92 tests. MockTransport recorded no requests for invalid overrides, accepted exactly 2048 bytes and rejected oversized responses. Both control clients downloaded a small fixture with a 512 MiB allowance. This verifies the configured limit without allocating a 512 MiB payload. [SDK CI](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53178794555) passed, including the platform matrix, server contract and installed distributions.
 
 ### 6.8 Validate response content type and empty-body semantics
 
@@ -1296,9 +1296,9 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 **Reported context / source:**
 
-Authentication adoption removes the token then delegates validation; malformed responses need a consistent session retention policy.
+The control client checks the token, bearer type, expiry, profile and authentication revision before replacing a session. Invalid responses preserve the active session.
 
-Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-library/json_api_forge/control_plane.py#L238-L248
+Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/6a631a807d511d54f695338e5773948779e84714/json_api_forge/control_plane.py#L376-L395
 
 **Required verification:**
 
@@ -1306,7 +1306,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-libr
 - Cover sync/async parity where applicable and document compatibility implications.
 - Add focused regression tests and pass SDK CI; keep the PR independently reviewable.
 
-**Verification evidence:** Local adoption checks passed as recorded in 16.3. Hosted SDK CI pending.
+**Verification evidence:** The 6.7 run at 6a631a8 included tests/test_session_adoption.py. With a prior session active, login, invitation registration and founder setup retained it after missing or malformed fields and HTTP 401. Both clients replaced it after a valid response. The fixture verified subsequent authorization and checked response and error representations for token exposure. [SDK CI](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53178794555) passed. The adoption tests use synthetic credentials and mock HTTP.
 
 ### 16.8 Provide explicit expired-session handling
 
