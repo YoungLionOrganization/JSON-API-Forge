@@ -17,6 +17,12 @@ The SDK and the Forge server are separate distributions. Install the server from
 
 All response objects expose the decoded data, HTTP status, server request ID, idempotent replay marker and cache status. Transport, HTTP, response-size, session and cluster failures use typed exceptions.
 
+## JSON request bodies
+
+Omit `json_body` on `ForgeClient.request` and `AsyncForgeClient.request` to send no JSON body. Pass `json_body=None` to send the four bytes `null` with `Content-Type: application/json` or the media type you supply. An empty dictionary, `False` and `0` send `{}`, `false` and `0` respectively.
+
+Earlier clients treated explicit `None` as omission. Wrappers that use `None` to mean “no payload” should leave the keyword out. Always omit it for multipart uploads. Combining `files` with any explicit JSON value raises `ValueError` before the request is sent.
+
 ## HTTP connection limits
 
 Pass the same immutable options to the sync or async application and

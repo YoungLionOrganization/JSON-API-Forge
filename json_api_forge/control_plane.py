@@ -17,6 +17,7 @@ import httpx
 from ._io import run_io
 from .client import (
     _DEFAULT_RESPONSE_CEILING,
+    _OMITTED,
     AsyncForgeClient,
     ForgeClient,
     _base_url,
@@ -451,7 +452,7 @@ class EditorControlPlaneClient(_ControlPlaneBase):
         method: str,
         path: str,
         *,
-        json_body: Any = None,
+        json_body: Any = _OMITTED,
         files: Mapping[str, Any] | None = None,
         params: Mapping[str, Any] | None = None,
         authenticated: bool = True,
@@ -760,7 +761,7 @@ class AsyncEditorControlPlaneClient(_ControlPlaneBase):
         method: str,
         path: str,
         *,
-        json_body: Any = None,
+        json_body: Any = _OMITTED,
         files: Mapping[str, Any] | None = None,
         params: Mapping[str, Any] | None = None,
         authenticated: bool = True,

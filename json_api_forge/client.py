@@ -31,6 +31,7 @@ from .models import ForgePage, ForgeResponse, JsonObject, RequestAttempt
 from .options import RetryPolicy, TransportOptions
 from .pagination import Pagination, batch_payload
 
+_OMITTED = object()
 _JSON_ACCEPT = "application/json"
 _HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+\Z")
 _REQUEST_ID = re.compile(r"[A-Za-z0-9._:-]{1,64}\Z")
@@ -185,6 +186,17 @@ def _headers(
             raise ValueError("extra headers cannot replace transport, identity, or credential headers")
         values[name] = value
     return values
+
+
+def _request_parts(body: Any, files: Mapping[str, Any] | None, headers: dict[str, str]) -> dict[str, Any]:
+    if body is _OMITTED:
+        return {"files": files, "headers": headers}
+    if body is None:
+        # HTTPX treats json=None as an absent payload.
+        if not any(name.lower() == "content-type" for name in headers):
+            headers["Content-Type"] = _JSON_ACCEPT
+        return {"content": b"null", "headers": headers}
+    return {"json": body, "headers": headers}
 
 
 def _reject_json_constant(value: str) -> Any:
@@ -442,7 +454,7 @@ class ForgeClient:
         method: str,
         path: str,
         *,
-        json_body: Any = None,
+        json_body: Any = _OMITTED,
         files: Mapping[str, Any] | None = None,
         params: Mapping[str, Any] | None = None,
         headers: Mapping[str, str] | None = None,
@@ -460,7 +472,7 @@ class ForgeClient:
             raise ValueError("method must be an HTTP token")
         normalized_path = _relative_path(path)
         observed_path = normalized_path.split("?", 1)[0]
-        if json_body is not None and files is not None:
+        if json_body is not _OMITTED and files is not None:
             raise ValueError("json_body and files cannot be sent together")
         response_limit = _validate_response_budget(
             self.max_response_bytes if max_response_bytes is None else max_response_bytes, self._max_response_bytes_ceiling
@@ -483,10 +495,8 @@ class ForgeClient:
                         normalized_method,
                         normalized_path,
                         timeout=_attempt_timeout(timeout, self._pool_timeout),
-                        json=json_body,
-                        files=files,
                         params=params,
-                        headers=_headers(self.api_key, effective_request_id, idempotency_key, headers),
+                        **_request_parts(json_body, files, _headers(self.api_key, effective_request_id, idempotency_key, headers)),
                     ) as response:
                         content = _bounded_content(response, response_limit, deadline)
                 finally:
@@ -710,7 +720,7 @@ class AsyncForgeClient:
         method: str,
         path: str,
         *,
-        json_body: Any = None,
+        json_body: Any = _OMITTED,
         files: Mapping[str, Any] | None = None,
         params: Mapping[str, Any] | None = None,
         headers: Mapping[str, str] | None = None,
@@ -728,7 +738,7 @@ class AsyncForgeClient:
             raise ValueError("method must be an HTTP token")
         normalized_path = _relative_path(path)
         observed_path = normalized_path.split("?", 1)[0]
-        if json_body is not None and files is not None:
+        if json_body is not _OMITTED and files is not None:
             raise ValueError("json_body and files cannot be sent together")
         response_limit = _validate_response_budget(
             self.max_response_bytes if max_response_bytes is None else max_response_bytes, self._max_response_bytes_ceiling
@@ -745,10 +755,8 @@ class AsyncForgeClient:
                 normalized_method,
                 normalized_path,
                 timeout=_attempt_timeout(timeout, self._pool_timeout),
-                json=json_body,
-                files=files,
                 params=params,
-                headers=_headers(self.api_key, effective_request_id, idempotency_key, headers),
+                **_request_parts(json_body, files, _headers(self.api_key, effective_request_id, idempotency_key, headers)),
             ) as response:
                 return response, await _bounded_content_async(response, response_limit, deadline)
 
