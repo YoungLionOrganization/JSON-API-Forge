@@ -15,7 +15,16 @@ from urllib.parse import unquote, urlencode, urljoin, urlsplit, urlunsplit
 import httpx
 
 from ._io import run_io
-from .client import AsyncForgeClient, ForgeClient, _base_url, _controls, _route, _segment
+from .client import (
+    _DEFAULT_RESPONSE_CEILING,
+    AsyncForgeClient,
+    ForgeClient,
+    _base_url,
+    _controls,
+    _route,
+    _segment,
+    _validate_response_budget,
+)
 from .errors import ForgeHTTPError, ForgeSessionError
 from .models import ForgeResponse, JsonObject
 
@@ -285,10 +294,8 @@ async def _open_attachment_async(source: str | os.PathLike[str], max_bytes: int)
 
 class _ControlPlaneBase:
     def _initialize_control_plane(self, base_url: str, *, allow_insecure_http: bool, max_attachment_bytes: int) -> None:
-        if not 1024 <= int(max_attachment_bytes) <= 512 * 1024 * 1024:
-            raise ValueError("max_attachment_bytes must be between 1 KiB and 512 MiB")
         self._base_url = _base_url(base_url, allow_insecure_http=allow_insecure_http)
-        self.max_attachment_bytes = int(max_attachment_bytes)
+        self.max_attachment_bytes = _validate_response_budget(max_attachment_bytes, 512 * 1024**2, name="max_attachment_bytes")
         self._session_lock = RLock()
         self._session = bytearray()
         self._session_revision = 0
@@ -430,7 +437,8 @@ class EditorControlPlaneClient(_ControlPlaneBase):
         self._transport = ForgeClient(
             self._base_url,
             timeout=timeout,
-            max_response_bytes=max_response_bytes,
+            max_response_bytes=_validate_response_budget(max_response_bytes, _DEFAULT_RESPONSE_CEILING),
+            max_response_bytes_ceiling=max(_DEFAULT_RESPONSE_CEILING, self.max_attachment_bytes),
             allow_insecure_http=allow_insecure_http,
             transport=transport,
         )
@@ -734,7 +742,8 @@ class AsyncEditorControlPlaneClient(_ControlPlaneBase):
         self._transport = AsyncForgeClient(
             self._base_url,
             timeout=timeout,
-            max_response_bytes=max_response_bytes,
+            max_response_bytes=_validate_response_budget(max_response_bytes, _DEFAULT_RESPONSE_CEILING),
+            max_response_bytes_ceiling=max(_DEFAULT_RESPONSE_CEILING, self.max_attachment_bytes),
             allow_insecure_http=allow_insecure_http,
             transport=transport,
         )

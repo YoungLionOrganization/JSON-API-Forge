@@ -595,3 +595,28 @@ def test_delayed_session_page_cannot_mark_new_login_as_revoked():
         client.sessions()
         client.revoke_session(current)
         assert client.has_session
+
+
+@pytest.mark.parametrize("client_type", [EditorControlPlaneClient, AsyncEditorControlPlaneClient])
+@pytest.mark.parametrize("value", [1024.5, "2048", True])
+def test_attachment_budget_rejects_coercion(client_type, value):
+    with pytest.raises(TypeError, match="max_attachment_bytes"):
+        client_type("https://forge.test/admin", max_attachment_bytes=value)
+
+
+def test_sync_large_attachment_budget_is_independent(tmp_path):
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, content=b"ok"))
+    with EditorControlPlaneClient("https://forge.test/admin", max_attachment_bytes=512 * 1024**2, transport=transport) as client:
+        client.set_session_token(SESSION)
+        target = tmp_path / "download"
+        client.download_attachment("one", target)
+        assert target.read_bytes() == b"ok"
+
+
+async def test_async_large_attachment_budget_is_independent(tmp_path):
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, content=b"ok"))
+    async with AsyncEditorControlPlaneClient("https://forge.test/admin", max_attachment_bytes=512 * 1024**2, transport=transport) as client:
+        client.set_session_token(SESSION)
+        target = tmp_path / "download"
+        await client.download_attachment("one", target)
+        assert target.read_bytes() == b"ok"

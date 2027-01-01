@@ -17,6 +17,19 @@ The SDK and the Forge server are separate distributions. Install the server from
 
 All response objects expose the decoded data, HTTP status, server request ID, idempotent replay marker and cache status. Transport, HTTP, response-size, session and cluster failures use typed exceptions.
 
+## Response limits
+
+Both application clients accept integer byte counts from 1 KiB through
+`max_response_bytes_ceiling` (64 MiB by default, at most 1 GiB).
+`max_response_bytes` defaults to 8 MiB. Passing `None` on a request uses the
+client default. Larger requests require an explicit ceiling at construction.
+Values previously coerced from strings, floats or booleans now raise
+`TypeError`. Out-of-range integers raise `ValueError` before transport.
+
+Control-plane JSON responses retain the 8 MiB default with a 64 MiB ceiling.
+The separate `max_attachment_bytes` setting accepts 1 KiB through 512 MiB
+(default 25 MiB). Raising it only increases the file transfer allowance.
+
 ## Control-plane authentication
 
 Login, founder setup and invitation registration now keep the active session until a valid response replaces it. Other requests still use the prior account during sign-in and after failure. Call `clear_session()` before switching accounts if this is undesirable. Authentication attempts omit the previous bearer. A later attempt, explicit session replacement or clear invalidates pending authentication.
