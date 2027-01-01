@@ -8,5 +8,5 @@
     "typecheck": "tsc --noEmit",
     "test": "node -e \"require('fs').rmSync('.test-dist',{recursive:true,force:true})\" && tsc --outDir .test-dist --noEmit false --module NodeNext --moduleResolution NodeNext && node --test test/*.test.mjs"
   },
-  "devDependencies": {"typescript": "^7.0.2"}
+  "devDependencies": {"typescript": "^7.1.2"}
 }
