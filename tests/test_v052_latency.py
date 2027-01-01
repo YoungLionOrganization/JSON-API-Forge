@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import httpcore
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from starlette.responses import StreamingResponse
 
 from framework.config import DataSourceConfig, ForgeConfig, ProjectConfig
@@ -282,7 +282,7 @@ def test_autocreate_checks_only_current_table_and_preserves_existing_schema(tmp_
     asyncio.run(run())
 
 
-def test_jwks_valid_burst_shares_one_fetch_and_rotation_is_not_broken(monkeypatch):
+def test_jwks_concurrent_verifications_share_initial_fetch_and_rotation(monkeypatch):
     import time
 
     import jwt
@@ -290,8 +290,9 @@ def test_jwks_valid_burst_shares_one_fetch_and_rotation_is_not_broken(monkeypatc
 
     import framework.security as security
 
-    private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    public = jwt.algorithms.RSAAlgorithm.to_jwk(private.public_key(), as_dict=True)
+    old = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    new = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    public = jwt.algorithms.RSAAlgorithm.to_jwk(old.public_key(), as_dict=True)
     key = [{**public, "kid": "old", "alg": "RS256"}]
     calls, instances = [], []
 
@@ -314,11 +315,16 @@ def test_jwks_valid_burst_shares_one_fetch_and_rotation_is_not_broken(monkeypatc
         slug="keys",
         name="Keys",
         databases={"primary": {"url": "sqlite+aiosqlite:///:memory:"}},
-        security={"jwt_provider": "jwks", "jwt_jwks_url": "https://keys.test/jwks", "jwt_algorithms": ["RS256"]},
+        security={
+            "jwt_provider": "jwks",
+            "jwt_jwks_url": "https://keys.test/jwks",
+            "jwt_algorithms": ["RS256"],
+            "jwt_issuer": "https://issuer.test",
+        },
     )
 
-    def token(kid):
-        return jwt.encode({"sub": "reader", "exp": time.time() + 300}, private, algorithm="RS256", headers={"kid": kid})
+    def token(kid, private=old, issuer="https://issuer.test"):
+        return jwt.encode({"sub": "reader", "iss": issuer, "exp": time.time() + 300}, private, algorithm="RS256", headers={"kid": kid})
 
     async def run():
         pool = {}
@@ -331,10 +337,17 @@ def test_jwks_valid_burst_shares_one_fetch_and_rotation_is_not_broken(monkeypatc
         )
         assert all(getattr(result, "status_code", None) == 401 for result in failures)
         assert len(calls) == 1
-        key[:] = [{**public, "kid": "new", "alg": "RS256"}]
+        rotated = jwt.algorithms.RSAAlgorithm.to_jwk(new.public_key(), as_dict=True)
+        key[:] = [{**rotated, "kid": "new", "alg": "RS256"}]
         for cache_key in security._jwks_refreshed:
             security._jwks_refreshed[cache_key] -= 6
-        assert (await security._decode_jwks_token(token("new"), project, client_pool=pool))["sub"] == "reader"
+        current = token("new", new)
+        results = await asyncio.gather(*(security._decode_jwks_token(current, project, client_pool=pool) for _ in range(25)))
+        assert all(result["sub"] == "reader" for result in results)
+        for invalid in (good, token("new", new, "https://other.test")):
+            with pytest.raises(HTTPException) as denied:
+                await security._decode_jwks_token(invalid, project, client_pool=pool)
+            assert denied.value.status_code == 401
         assert len(calls) == 2 and len(instances) == 1
 
     asyncio.run(run())

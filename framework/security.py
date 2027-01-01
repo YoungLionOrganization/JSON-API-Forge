@@ -89,7 +89,9 @@ async def _fetch_jwks(
     )
     now = time.monotonic()
     cached = _jwks_cache.get(cache_key)
-    if cached and cached[0] + ttl > now and (not force_refresh or now - _jwks_refreshed.get(cache_key, 0) < refresh_interval):
+    # Unknown key IDs must join an in-flight refresh before checking its cooldown.
+    # The last attempt time is recorded before the new keys are available.
+    if not force_refresh and cached and cached[0] + ttl > now:
         return cached[1]
     lock = _jwks_locks.setdefault(cache_key, asyncio.Lock())
     async with lock:
