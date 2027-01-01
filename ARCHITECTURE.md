@@ -150,7 +150,7 @@ Static review; confirm reproduction before changing behavior. Impact is engineer
 
 **Implementation / acceptance:** Reproduce and implement the linked issue scope.
 
-**Reported issue:** [#67](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/67) — [Main][P2] Isolate project startup failure from cancellation cleanup. Issue priority [P2]; reproduce against current revision before implementation. **Verification evidence:** [CI 49630085090](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/49630085090) passed on 6ad05d7 after 0d4c075 and d76a3a2. The runtime and Mongo rollback tests cover synthetic startup cancellation. PR #204 remains separate.
+**Reported issue:** [#67](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/67) — [Main][P2] Isolate project startup failure from cancellation cleanup. Issue priority [P2]; reproduce against current revision before implementation. **Verification evidence:** [CI 49630085090](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/49630085090) passed on 6ad05d7 after 0d4c075 and d76a3a2. The runtime and Mongo rollback tests cover synthetic startup cancellation. Rechecked #204 against 328bd59328760d4ad3406bebd6f4705dd8a8aaa1 on Linux CPython 3.12.14. Running pytest on tests/test_runtime_start_cancellation.py, tests/test_mongo_rollback.py, tests/test_db_registry_rollback.py and tests/test_shared_table*.py passed all 29 cases. Cancellation at both SQL and Mongo awaits releases owned services exactly once and leaves borrowed leases alive. Live backend faults remain under 30.2.
 
 **Reported context / source:**
 
@@ -404,7 +404,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framew
 
 This is a static-review finding; reproduce and confirm scope before changing behavior. Do not treat the priority as a verified CVSS rating.
 
-**Verification evidence:** Linux CPython 3.12.14 at 2b9b27e3228db66d0296f68f176261ff78b85020 plus framework/config.py and framework/db.py. In tests/test_shared_tables.py, 11 regressions failed before the change. Both declaration orders now reject type and constraint conflicts and late conflicts leave no SQLite file. Matching declarations permit different visibility policies. Shared table, reflected identity, rollback, config and roadmap suites passed 55 tests. Separate database aliases and live schema drift are outside this check. [Main CI 49395739408](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/49395739408) passed at 168f1c03590e4872690b69bb1fbfad449fd0817a. Overlapping PRs #202 and #204 remain separate.
+**Verification evidence:** Linux CPython 3.12.14 at 2b9b27e3228db66d0296f68f176261ff78b85020 plus framework/config.py and framework/db.py. In tests/test_shared_tables.py, 11 regressions failed before the change. Both declaration orders now reject type and constraint conflicts and late conflicts leave no SQLite file. Matching declarations permit different visibility policies. Shared table, reflected identity, rollback, config and roadmap suites passed 55 tests. Separate database aliases and live schema drift are outside this check. [Main CI 49395739408](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/49395739408) passed at 168f1c03590e4872690b69bb1fbfad449fd0817a. Commit 328bd59 incorporates #202. Empty create declarations now fail before any DDL. See 2.8 for the combined SQLite and rollback checks.
 
 ### 5.9 Provide database pool saturation telemetry
 
@@ -1846,7 +1846,7 @@ Static review; confirm reproduction before changing behavior. Impact is engineer
 
 ### 29.3 Validate dependency provenance
 
-**Implementation / acceptance:** Immutable Actions SHAs, reviewed dependency ranges, vulnerability review and supported Python compatibility; existing PRs #206/#207/#208/#210 not merged by docs.
+**Implementation / acceptance:** Immutable Actions SHAs, reviewed dependency ranges, vulnerability review and supported Python compatibility; verify updated pins and ranges from b774300 and 7ad4255 against each supported Python version.
 
 ### 29.4 Qualify parser and filesystem hardening
 
@@ -1894,7 +1894,7 @@ Static review; confirm reproduction before changing behavior. Impact is engineer
 
 ### 30.7 Test regression branches without merging
 
-**Implementation / acceptance:** Open #204 runtime cancellation/shared table and #202 table preflight pending review; reproduce with target source, avoid duplicate implementations.
+**Implementation / acceptance:** Compare PR fixtures against the target revision before integration. For #202 and #204 see 5.8 and 2.8. Retain the bounded service timeouts and typed configuration checks on main.
 
 ### 30.8 Add full dependency failure-injection release gate
 

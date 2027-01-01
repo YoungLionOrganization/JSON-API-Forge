@@ -13,3 +13,10 @@ Failed or cancelled SQL registry startup attempts disposal of every allocated en
 Run `forge schema --check` to detect missing or byte-for-byte stale generated project, manifest and fragment schemas without rewriting the checkout. `forge schema` regenerates them. The test suite compares generated schemas against the committed files and verifies that a model change triggers drift detection. Runtime-only cross-field checks and environment resolution still require `forge validate`.
 
 Runtime startup cancellation rolls back the partially initialized project and releases acquired project leases before propagating cancellation. A reused project remains available to its original owner. Each service gets a 10-second cooperative close timeout. A timeout is logged and cleanup proceeds to the next service. Drivers must cooperate with cancellation. This does not cap total shutdown time across projects.
+
+To check rollback at both awaited startup boundaries, run
+`python -m pytest -q tests/test_runtime_start_cancellation.py tests/test_mongo_rollback.py tests/test_db_registry_rollback.py`.
+The registry builders own partial allocations until they return. The runtime
+then owns the returned registries. The tests cancel a second project while
+a borrowed project remains active and check that repeated cancellation
+does not cause a second disposal.

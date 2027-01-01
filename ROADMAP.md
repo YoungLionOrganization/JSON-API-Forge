@@ -48,7 +48,7 @@ Dependencies: 1→2→4; 5/6/11→7/9; 3 before mutation replay; 10/11/14/15 bef
   - [ ] 2.5 Define capability readiness — [Architecture L137–L139](ARCHITECTURE.md#L137-L139)
   - [ ] 2.6 Bound shutdown and disposal — [Architecture L141–L143](ARCHITECTURE.md#L141-L143)
   - [ ] 2.7 Qualify WSGI/ASGI behavior — [Architecture L145–L147](ARCHITECTURE.md#L145-L147)
-  - [ ] 2.8 Isolate project startup failure from cancellation cleanup — [#67](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/67) — [Architecture L149–L167](ARCHITECTURE.md#L149-L167)
+  - [x] 2.8 Isolate project startup failure from cancellation cleanup — [#67](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/67) — [Architecture L149–L167](ARCHITECTURE.md#L149-L167)
   - [x] 2.9 Document service ownership — baseline evidence only — [Architecture L169–L173](ARCHITECTURE.md#L169-L173)
 
 ### 3. Write consistency and idempotency (P0)
@@ -456,9 +456,11 @@ Dependencies: 1→2→4; 5/6/11→7/9; 3 before mutation replay; 10/11/14/15 bef
 | [#89](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/89) | 30.8 |
 | [#86](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/86) | 31.9 |
 
-## Existing PR dependencies (not merged)
+## Integration history and dependencies
 
-#202 and #204: SQL shared-table preflight/runtime cleanup; #206/#207/#208/#210: dependency/CI changes; #211: hybrid distribution. #33: Docker base update. Inspect actual target and review before integration; no PR mutation. SDK #209 belongs to python-library.
+The shared-table and startup rollback work from #202 and #204 is tracked in 5.8 and 2.8. Dependency changes #207 and #208 landed through #210 (b774300). #206 updated the CodeQL pins again (7ad4255). #212 updated the TypeScript compiler (90a837f).
+
+Review Docker support under 28 and 30 before adopting #33. Check the publisher and rollback requirements in 31.5 before adopting #211. SDK response limits belong to the python-library roadmap, section 6.7.
 
 ## Evidence maintenance
 
