@@ -830,6 +830,12 @@ def register_editor_api(
         response.headers["Cache-Control"] = "no-store"
         return await store_for(request).list_sessions(principal, user_id, limit, offset)
 
+    @router.post("/auth/sessions/revoke-all", status_code=status.HTTP_204_NO_CONTENT)
+    async def revoke_all_sessions(request: Request, user_id: str | None = None):
+        principal = await principal_for(request)
+        await store_for(request).revoke_all_sessions(principal, user_id, request_id(request))
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
     @router.delete("/auth/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
     async def revoke_session(request: Request, session_id: str, user_id: str | None = None):
         principal = await principal_for(request)

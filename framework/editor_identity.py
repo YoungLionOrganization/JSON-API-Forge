@@ -790,17 +790,27 @@ class EditorIdentityStore:
             )
             if result.rowcount != 1:
                 raise missing
-            await connection.execute(
-                insert(editor_audit).values(
-                    created_at=_now(),
-                    actor_id=principal.user_id,
-                    action="session.revoke",
-                    project=None,
-                    target=user_id or principal.user_id,
-                    request_id=request_id[:64],
-                    detail=_json({}),
-                )
-            )
+            await connection.execute(self._session_audit(principal, user_id, request_id, "session.revoke"))
+
+    async def revoke_all_sessions(self, principal: EditorPrincipal, user_id: str | None, request_id: str) -> None:
+        scope = self._live_sessions(principal, user_id)
+        async with self.engine.begin() as connection:
+            result = await connection.execute(update(editor_sessions).where(*scope).values(revoked=True))
+            if result.rowcount == 0:
+                raise HTTPException(404, "No active sessions found")
+            await connection.execute(self._session_audit(principal, user_id, request_id, "session.revoke_all"))
+
+    @staticmethod
+    def _session_audit(principal: EditorPrincipal, user_id: str | None, request_id: str, action: str):
+        return insert(editor_audit).values(
+            created_at=_now(),
+            actor_id=principal.user_id,
+            action=action,
+            project=None,
+            target=user_id if user_id is not None else principal.user_id,
+            request_id=request_id[:64],
+            detail=_json({}),
+        )
 
     async def logout(self, principal: EditorPrincipal) -> None:
         if not principal.session_hash:

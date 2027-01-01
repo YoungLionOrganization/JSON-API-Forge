@@ -651,3 +651,34 @@ def test_quiesced_sqlite_restore_preserves_data_files_and_access(tmp_path):
         download = client.get(f"{api}/attachments/{attachment}", headers=fresh)
         assert download.status_code == 200
         assert hashlib.sha256(download.content).digest() == hashlib.sha256(payload).digest()
+
+
+def test_revoke_all_sessions_is_scoped_and_audited(tmp_path):
+    app, _ = _account_app(tmp_path)
+    sessions = "/__forge/editor/v1/auth/sessions"
+    revoke = f"{sessions}/revoke-all"
+    with TestClient(app) as client:
+        founder = {"Authorization": f"Bearer {_founder(client)}"}
+        worker = _register_worker(client, founder)
+        login = client.post(
+            "/__forge/editor/v1/auth/login", json={"username": "worker.one", "password": "Copper falcon maps quiet valleys 84!"}
+        )
+        other = {"Authorization": f"Bearer {login.json()['access_token']}"}
+        active = client.get(sessions, headers=worker).json()["sessions"]
+        assert len(active) == 2
+        worker_id = active[0]["user_id"]
+        founder_id = client.get(sessions, headers=founder).json()["sessions"][0]["user_id"]
+
+        assert client.post(revoke).status_code == 401
+        assert client.post(revoke, headers=worker, params={"user_id": founder_id}).status_code == 403
+        assert client.get(sessions, headers=founder).status_code == 200
+        assert client.post(revoke, headers=founder, params={"user_id": worker_id}).status_code == 204
+        for credentials in (worker, other):
+            assert client.get(sessions, headers=credentials).status_code == 401
+        assert client.post(revoke, headers=founder, params={"user_id": worker_id}).status_code == 404
+        events = client.get("/__forge/editor/v1/audit", headers=founder).json()["events"]
+        revocations = [event for event in events if event["action"] == "session.revoke_all"]
+        assert [event["target"] for event in revocations] == [worker_id]
+        assert all(session["id"] not in str(revocations) for session in active)
+        assert client.post(revoke, headers=founder).status_code == 204
+        assert client.get(sessions, headers=founder).status_code == 401
