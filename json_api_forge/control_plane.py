@@ -27,6 +27,7 @@ from .client import (
 )
 from .errors import ForgeHTTPError, ForgeSessionError, ForgeSessionExpired
 from .models import ForgeResponse, JsonObject
+from .options import TransportOptions
 
 _PREFIX = "__forge/editor/v1"
 _USER_AGENT = "json-api-forge-control-plane/0.5.2"
@@ -428,6 +429,7 @@ class EditorControlPlaneClient(_ControlPlaneBase):
         max_attachment_bytes: int = _DEFAULT_ATTACHMENT_LIMIT,
         allow_insecure_http: bool = False,
         transport: httpx.BaseTransport | None = None,
+        transport_options: TransportOptions | None = None,
     ):
         self._initialize_control_plane(
             base_url,
@@ -441,6 +443,7 @@ class EditorControlPlaneClient(_ControlPlaneBase):
             max_response_bytes_ceiling=max(_DEFAULT_RESPONSE_CEILING, self.max_attachment_bytes),
             allow_insecure_http=allow_insecure_http,
             transport=transport,
+            transport_options=transport_options,
         )
 
     def _request(
@@ -735,6 +738,7 @@ class AsyncEditorControlPlaneClient(_ControlPlaneBase):
         max_attachment_bytes: int = _DEFAULT_ATTACHMENT_LIMIT,
         allow_insecure_http: bool = False,
         transport: httpx.AsyncBaseTransport | None = None,
+        transport_options: TransportOptions | None = None,
     ):
         self._initialize_control_plane(
             base_url,
@@ -748,6 +752,7 @@ class AsyncEditorControlPlaneClient(_ControlPlaneBase):
             max_response_bytes_ceiling=max(_DEFAULT_RESPONSE_CEILING, self.max_attachment_bytes),
             allow_insecure_http=allow_insecure_http,
             transport=transport,
+            transport_options=transport_options,
         )
 
     async def _request(

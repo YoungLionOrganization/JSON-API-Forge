@@ -28,7 +28,7 @@ from .errors import (
     safe_error_text,
 )
 from .models import ForgePage, ForgeResponse, JsonObject, RequestAttempt
-from .options import RetryPolicy
+from .options import RetryPolicy, TransportOptions
 from .pagination import Pagination, batch_payload
 
 _JSON_ACCEPT = "application/json"
@@ -381,6 +381,20 @@ async def _stream_async(client: httpx.AsyncClient, method: str, path: str, **kwa
         await response.aclose()
 
 
+def _pool_limits(options: TransportOptions | None, transport: httpx.BaseTransport | httpx.AsyncBaseTransport | None) -> httpx.Limits:
+    if options is None:
+        options = TransportOptions()
+    elif not isinstance(options, TransportOptions):
+        raise TypeError("transport_options must be TransportOptions")
+    elif transport is not None:
+        raise ValueError("A custom transport owns its pool and cannot be combined with transport_options")
+    return httpx.Limits(max_connections=options.max_connections, max_keepalive_connections=options.max_keepalive_connections)
+
+
+def _attempt_timeout(timeout: float, pool_timeout: float | None) -> httpx.Timeout:
+    return httpx.Timeout(timeout, pool=timeout if pool_timeout is None else min(timeout, pool_timeout))
+
+
 class ForgeClient:
     """Synchronous, bounded client for one JSON API Forge server."""
 
@@ -394,6 +408,7 @@ class ForgeClient:
         max_response_bytes_ceiling: int = _DEFAULT_RESPONSE_CEILING,
         allow_insecure_http: bool = False,
         transport: httpx.BaseTransport | None = None,
+        transport_options: TransportOptions | None = None,
         retry_policy: RetryPolicy | None = None,
         observer: Callable[[RequestAttempt], None] | None = None,
     ):
@@ -408,6 +423,8 @@ class ForgeClient:
         )
         self.max_response_bytes = _validate_response_budget(max_response_bytes, self._max_response_bytes_ceiling)
         self.api_key = api_key
+        limits = _pool_limits(transport_options, transport)
+        self._pool_timeout = transport_options.pool_timeout if transport_options is not None else None
         self._timeout = timeout
         self.retry_policy = retry_policy
         self.observer = observer
@@ -417,6 +434,7 @@ class ForgeClient:
             follow_redirects=False,
             trust_env=False,
             transport=transport,
+            limits=limits,
         )
 
     def request(
@@ -464,7 +482,7 @@ class ForgeClient:
                     with self._client.stream(
                         normalized_method,
                         normalized_path,
-                        timeout=timeout,
+                        timeout=_attempt_timeout(timeout, self._pool_timeout),
                         json=json_body,
                         files=files,
                         params=params,
@@ -658,6 +676,7 @@ class AsyncForgeClient:
         max_response_bytes_ceiling: int = _DEFAULT_RESPONSE_CEILING,
         allow_insecure_http: bool = False,
         transport: httpx.AsyncBaseTransport | None = None,
+        transport_options: TransportOptions | None = None,
         retry_policy: RetryPolicy | None = None,
         observer: Callable[[RequestAttempt], None] | None = None,
     ):
@@ -672,6 +691,8 @@ class AsyncForgeClient:
         )
         self.max_response_bytes = _validate_response_budget(max_response_bytes, self._max_response_bytes_ceiling)
         self.api_key = api_key
+        limits = _pool_limits(transport_options, transport)
+        self._pool_timeout = transport_options.pool_timeout if transport_options is not None else None
         self._timeout = timeout
         self.retry_policy = retry_policy
         self.observer = observer
@@ -681,6 +702,7 @@ class AsyncForgeClient:
             follow_redirects=False,
             trust_env=False,
             transport=transport,
+            limits=limits,
         )
 
     async def request(
@@ -722,7 +744,7 @@ class AsyncForgeClient:
                 self._client,
                 normalized_method,
                 normalized_path,
-                timeout=timeout,
+                timeout=_attempt_timeout(timeout, self._pool_timeout),
                 json=json_body,
                 files=files,
                 params=params,

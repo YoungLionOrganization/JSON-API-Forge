@@ -17,6 +17,26 @@ The SDK and the Forge server are separate distributions. Install the server from
 
 All response objects expose the decoded data, HTTP status, server request ID, idempotent replay marker and cache status. Transport, HTTP, response-size, session and cluster failures use typed exceptions.
 
+## HTTP connection limits
+
+Pass the same immutable options to the sync or async application and
+control-plane clients. Each client has a separate pool.
+
+```python
+from json_api_forge import ForgeClient, TransportOptions
+
+limits = TransportOptions(max_connections=8, max_keepalive_connections=2, pool_timeout=0.5)
+with ForgeClient("https://forge.example.org", transport_options=limits) as client:
+    status = client.health()
+```
+
+The default is 100 total connections and up to 20 idle connections, capped
+at the total. Set the idle limit to zero to disable reuse. Pool waits use
+the shorter of the attempt timeout and the optional pool timeout in seconds
+(positive, up to 900). Exhaustion raises `ForgeTransportError` with an
+HTTPX `PoolTimeout` cause. The existing retry policy still applies.
+A custom `transport` owns its own pool, so passing both settings is an error.
+
 ## Response limits
 
 Both application clients accept integer byte counts from 1 KiB through

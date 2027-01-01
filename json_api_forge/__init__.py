@@ -24,7 +24,7 @@ from .errors import (
     ForgeTransportError,
 )
 from .models import ForgePage, ForgeResponse, JsonObject, RequestAttempt
-from .options import RetryPolicy
+from .options import RetryPolicy, TransportOptions
 
 __all__ = [
     "AsyncForgeClient",
@@ -53,6 +53,7 @@ __all__ = [
     "JsonObject",
     "RequestAttempt",
     "RetryPolicy",
+    "TransportOptions",
     "RoutingStrategy",
     "__version__",
 ]

@@ -16,6 +16,26 @@ def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TransportOptions:
+    """Per-client HTTP connection limits and an optional pool wait cap in seconds."""
+
+    max_connections: int = 100
+    max_keepalive_connections: int | None = None
+    pool_timeout: float | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.max_connections) is not int or self.max_connections < 1:
+            raise ValueError("max_connections must be a positive integer")
+        idle = self.max_keepalive_connections
+        if idle is None:
+            object.__setattr__(self, "max_keepalive_connections", min(20, self.max_connections))
+        elif type(idle) is not int or not 0 <= idle <= self.max_connections:
+            raise ValueError("max_keepalive_connections must be an integer between zero and max_connections")
+        if self.pool_timeout is not None and (type(self.pool_timeout) not in (int, float) or not 0 < self.pool_timeout <= 900):
+            raise ValueError("pool_timeout must be positive and at most 900 seconds")
+
+
 @dataclass(frozen=True, slots=True)
 class RetryPolicy:
     """Bounded retry policy; mutation replay requires an explicit operation contract."""
