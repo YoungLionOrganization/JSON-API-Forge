@@ -2,6 +2,8 @@
 
 Baseline `1351380a6bbcb9a7ddbdc7873b99e89f0e03d939`; 50 open SDK issues mapped. [Architecture](ARCHITECTURE.md) · [Agents](AGENTS.md) · [Public SDK contract](PYTHON_LIBRARY.md). Existing v0.5.2 not new release authority.
 
+[Current SDK goal](Goal.md)
+
 ## Execution rules
 
 - Read [the shared architecture preamble](ARCHITECTURE.md#L1-L40) once then smallest leaf, parent, dependencies and source/tests. Parent ranges cover only parent text.
@@ -436,7 +438,7 @@ Dependencies: 1–6→7; 7→14/15; 5/6→9–11; 12→13→14→15; 3/4/6/7→1
 
 ## Existing PR dependencies
 
-#209 response budget hard-ceiling proposal remains open; compare against 6 and issue #105 before implementation. #211 distribution belongs to main. Do not merge any PR from this task.
+PR #209 landed in 6a631a8. Section 6.7 covers the application response ceiling and the separate attachment limit. Distribution proposal #211 belongs to main.
 
 ## Evidence maintenance
 
