@@ -152,7 +152,7 @@ Dependencies: 1→2→4; 5/6/11→7/9; 3 before mutation replay; 10/11/14/15 bef
   - [ ] 10.8 Propagate API-key revocation across workers — [#53](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/53) — [Architecture L715–L733](ARCHITECTURE.md#L715-L733)
   - [ ] 10.9 Define bounded JWKS refresh under key rotation — [#74](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/74) — [Architecture L735–L753](ARCHITECTURE.md#L735-L753)
   - [ ] 10.10 Define JWT clock skew and maximum token lifetime — [#75](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/75) — [Architecture L755–L773](ARCHITECTURE.md#L755-L773)
-  - [ ] 10.11 Bound API-key management listing — [#76](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/76) — [Architecture L775–L793](ARCHITECTURE.md#L775-L793)
+  - [x] 10.11 Bound API-key management listing — [#76](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/76) — [Architecture L775–L793](ARCHITECTURE.md#L775-L793)
 
 ### 11. Authorization RBAC row ownership and tenants (P0)
 
@@ -275,7 +275,7 @@ Dependencies: 1→2→4; 5/6/11→7/9; 3 before mutation replay; 10/11/14/15 bef
   - [ ] 21.4 Enforce rank and delegation — [Architecture L1299–L1301](ARCHITECTURE.md#L1299-L1301)
   - [ ] 21.5 Revoke session on account disable — [Architecture L1303–L1305](ARCHITECTURE.md#L1303-L1305)
   - [ ] 21.6 Document operator recovery and auditing — [Architecture L1307–L1309](ARCHITECTURE.md#L1307-L1309)
-  - [ ] 21.7 Support Editor session inventory and revocation — [#77](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/77) — [Architecture L1311–L1329](ARCHITECTURE.md#L1311-L1329)
+  - [x] 21.7 Support Editor session inventory and revocation — [#77](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/77) — [Architecture L1311–L1329](ARCHITECTURE.md#L1311-L1329)
   - [ ] 21.8 Implement Editor credential recovery policy — [#78](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/78) — [Architecture L1331–L1349](ARCHITECTURE.md#L1331-L1349)
   - [ ] 21.9 Bound Editor collaboration login attempt retention — [#79](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/79) — [Architecture L1351–L1369](ARCHITECTURE.md#L1351-L1369)
   - [ ] 21.10 Make Editor membership updates concurrency-safe — [#80](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/80) — [Architecture L1371–L1389](ARCHITECTURE.md#L1371-L1389)
@@ -361,7 +361,7 @@ Dependencies: 1→2→4; 5/6/11→7/9; 3 before mutation replay; 10/11/14/15 bef
   - [ ] 28.5 Plan multiworker and rolling deployment — [Architecture L1797–L1799](ARCHITECTURE.md#L1797-L1799)
   - [ ] 28.6 Document backup and recovery boundaries — [Architecture L1801–L1803](ARCHITECTURE.md#L1801-L1803)
   - [ ] 28.7 Define supported platform matrix — [Architecture L1805–L1807](ARCHITECTURE.md#L1805-L1807)
-  - [ ] 28.8 Publish and exercise backup/restore procedures — [#88](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/88) — [Architecture L1809–L1827](ARCHITECTURE.md#L1809-L1827)
+  - [x] 28.8 Publish and exercise backup/restore procedures — [#88](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/88) — [Architecture L1809–L1827](ARCHITECTURE.md#L1809-L1827)
 
 ### 29. Security threat model and dependency assurance (P0)
 

@@ -790,7 +790,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framew
 - Add focused regression coverage and document new behavior.
 - Pass main CI with a reviewable, isolated PR.
 
-Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
+**Verification evidence:** On `e744b4cca1b00847d4f7b058c14c084231d9f4bd` (Linux, CPython 3.12.14), `python -m pytest -q tests/test_api_key_inventory.py` passed as part of a 50-test selection. `framework/security.py:list_api_keys` and `framework/routers/project.py` — With 400 seeded keys, the 100-item default page and descending cursor returned every original in-scope key exactly once despite a new insert. Filters preceded limits, metadata omitted hashes and raw keys, and unauthorized reads returned 401/403. This SQLite fixture does not measure production latency. [Main CI passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53181881314).
 
 ## 11.0 Authorization RBAC row ownership and tenants
 
@@ -1326,7 +1326,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framew
 - Add focused regression coverage and document new behavior.
 - Pass main CI with a reviewable, isolated PR.
 
-Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
+**Verification evidence:** On `e744b4cca1b00847d4f7b058c14c084231d9f4bd` (Linux, CPython 3.12.14), `python -m pytest -q tests/test_v050_editor_collaboration.py` passed as part of a 50-test selection. `framework/editor_api.py` and `framework/editor_identity.py` — An account could list and revoke one session while another remained valid. A cross-account request returned 403. Founder revocation invalidated both target sessions with one audit event and self-revocation invalidated the caller. The fixture checks subsequent authentication, not cancellation of in-flight work. [Main CI passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53181881314).
 
 ### 21.8 Implement Editor credential recovery policy
 
@@ -1824,7 +1824,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/docs/1
 - Add focused regression coverage and document new behavior.
 - Pass main CI with a reviewable, isolated PR.
 
-Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
+**Verification evidence:** On `e744b4cca1b00847d4f7b058c14c084231d9f4bd` (Linux, CPython 3.12.14), `python -m pytest -q tests/test_v050_editor_collaboration.py` passed as part of a 50-test selection. `docs/14-Operations-and-Production-Checklist.md` — The quiesced SQLite restore fixture verified both databases, matched project and attachment digests and read the restored row with the original tree offline. Fresh login preserved project access and denied the other project. Cross-service and online recovery were not exercised. [Main CI passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53181881314).
 
 ## 29.0 Security threat model and dependency assurance
 
