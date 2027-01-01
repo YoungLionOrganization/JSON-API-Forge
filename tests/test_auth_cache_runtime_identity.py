@@ -97,3 +97,83 @@ async def test_revocation_bound_includes_database_read_latency(tmp_path, monkeyp
     finally:
         await reader.dispose()
         await writer.dispose()
+
+
+def _reader_worker(channel, url, raw_key, ttl):
+    """Exercise a separate interpreter with its own SQL connection and cache."""
+    import asyncio
+
+    async def run():
+        project = ProjectConfig(
+            slug="workers",
+            name="Workers",
+            databases={"primary": {"url": url}},
+            security={"api_key_cache_ttl_seconds": ttl},
+        )
+        engine = create_async_engine(url)
+        request = Request({"type": "http", "headers": [(b"x-api-key", raw_key.encode())]})
+        try:
+            principal = await authenticate_request(request, project, engine)
+            channel.send(principal.key_id)
+            if not channel.poll(20) or channel.recv() != "revoked":
+                raise TimeoutError("Did not observe the writer commit")
+            # A positive TTL may retain the prior check up to the documented bound.
+            if ttl:
+                await asyncio.sleep(ttl)
+            try:
+                await authenticate_request(request, project, engine)
+            except HTTPException as exc:
+                channel.send(exc.status_code)
+            else:
+                channel.send(200)
+        finally:
+            await engine.dispose()
+
+    with channel:
+        asyncio.run(run())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ttl", [0, 0.25])
+async def test_revocation_across_worker_processes(tmp_path, ttl):
+    from multiprocessing import get_context
+
+    import framework.security as security
+
+    url = f"sqlite+aiosqlite:///{tmp_path / 'workers.db'}"
+    project = ProjectConfig(
+        slug="workers",
+        name="Workers",
+        databases={"primary": {"url": url}},
+        security={"api_key_cache_ttl_seconds": ttl},
+    )
+    writer = create_async_engine(url)
+    try:
+        await init_security(writer)
+        made = await create_api_key(writer, project_slug="workers", name="fixture", roles=[], permissions=["notes.read"])
+        request = Request({"type": "http", "headers": [(b"x-api-key", made["api_key"].encode())]})
+        context = get_context("spawn")
+        owner, peer = context.Pipe()
+        with owner, peer:
+            reader = context.Process(target=_reader_worker, args=(peer, url, made["api_key"], ttl))
+            reader.start()
+            peer.close()
+            try:
+                assert owner.poll(20) and owner.recv() == made["id"]
+                assert (await authenticate_request(request, project, writer)).key_id == made["id"]
+                assert await security.revoke_api_key(writer, "workers", made["id"])
+                owner.send("revoked")
+                with pytest.raises(HTTPException) as local:
+                    await authenticate_request(request, project, writer)
+                assert local.value.status_code == 401
+                assert owner.poll(20) and owner.recv() == 401
+            finally:
+                owner.close()
+                reader.join(timeout=10)
+                if reader.is_alive():
+                    reader.terminate()
+                    reader.join(timeout=5)
+            assert reader.exitcode == 0
+    finally:
+        clear_api_key_auth_cache("workers")
+        await writer.dispose()
