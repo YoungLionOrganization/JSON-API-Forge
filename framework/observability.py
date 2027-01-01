@@ -28,10 +28,23 @@ _MEMORY_LIMITER_OVERFLOW = (
 _MEMORY_LIMITER_REJECTED = (
     Counter("json_api_forge_memory_limiter_rejected_total", "Memory rate limit rejections", ["kind"]) if Counter else None
 )
+_JWKS_REFRESH = Counter("json_api_forge_jwks_refresh_total", "JWKS fetch attempts by outcome", ["outcome"]) if Counter else None
 _AUDIT_QUEUE = Gauge("json_api_forge_audit_queue_size", "Current audit queue depth") if Gauge else None
 _STAGES = (
     Histogram("json_api_forge_stage_duration_seconds", "Startup and request stage latency", ["project", "stage"]) if Histogram else None
 )
+
+
+@contextmanager
+def observe_jwks_refresh():
+    """Count one provider refresh, excluding callers sharing its result."""
+    outcome = "failure"
+    try:
+        yield
+        outcome = "success"
+    finally:
+        if _JWKS_REFRESH is not None:
+            _JWKS_REFRESH.labels(outcome=outcome).inc()
 
 
 @contextmanager

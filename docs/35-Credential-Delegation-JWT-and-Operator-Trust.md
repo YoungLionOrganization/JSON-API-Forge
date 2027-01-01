@@ -12,6 +12,8 @@ Projects sharing a JWKS endpoint and egress policy reuse the last successful fet
 
 Publish the new key with a distinct `kid` before signing with it. Unknown IDs trigger a refresh subject to `jwks_refresh_interval_seconds` (default 5). Concurrent requests for the new ID wait for the same refresh within their individual timeouts. Known IDs can still use unexpired cached keys during the refresh. Allow for this cooldown during rollout. Replacing material under the same ID can require waiting for cache expiry.
 
+The Prometheus counter `json_api_forge_jwks_refresh_total` counts one refresh per worker attempt. A validated response stored in the cache increments `outcome="success"`. Failed, invalid or cancelled fetches increment `outcome="failure"`. Cache hits, cooldown rejections and callers sharing the fetch add no counts. Transport retries belong to the same attempt. The counter has no URL, token or key ID labels.
+
 ### API key revocation across workers
 
 Set `security.api_key_cache_ttl_seconds` to **0 on every worker** when requests must check the shared database on every authentication. Use a consistent database endpoint. A lookup that starts after revocation commits observes the disabled key. Database failures cannot fall back to cached authorization. The tradeoff is one database read per API key authentication.

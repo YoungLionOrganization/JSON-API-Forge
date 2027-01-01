@@ -287,8 +287,12 @@ def test_jwks_concurrent_verifications_share_initial_fetch_and_rotation(monkeypa
 
     import jwt
     from cryptography.hazmat.primitives.asymmetric import rsa
+    from prometheus_client import REGISTRY
 
     import framework.security as security
+
+    def refreshes(outcome):
+        return REGISTRY.get_sample_value("json_api_forge_jwks_refresh_total", {"outcome": outcome}) or 0
 
     old = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     new = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -327,6 +331,8 @@ def test_jwks_concurrent_verifications_share_initial_fetch_and_rotation(monkeypa
         return jwt.encode({"sub": "reader", "iss": issuer, "exp": time.time() + 300}, private, algorithm="RS256", headers={"kid": kid})
 
     async def run():
+        successes = refreshes("success")
+        failures_before = refreshes("failure")
         pool = {}
         good = token("old")
         results = await asyncio.gather(*(security._decode_jwks_token(good, project, client_pool=pool) for _ in range(50)))
@@ -349,6 +355,9 @@ def test_jwks_concurrent_verifications_share_initial_fetch_and_rotation(monkeypa
                 await security._decode_jwks_token(invalid, project, client_pool=pool)
             assert denied.value.status_code == 401
         assert len(calls) == 2 and len(instances) == 1
+
+        assert refreshes("success") - successes == 2
+        assert refreshes("failure") == failures_before
 
     asyncio.run(run())
 

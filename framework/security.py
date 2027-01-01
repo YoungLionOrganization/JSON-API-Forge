@@ -20,6 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .config import ProjectConfig
+from .observability import observe_jwks_refresh
 from .services.http_client import ResilientHTTPClient, ResponseTooLarge
 from .settings import settings
 
@@ -106,36 +107,37 @@ async def _fetch_jwks(
         client: ResilientHTTPClient | None = None
         # Bound refresh attempts even if the upstream is currently failing.
         _jwks_refreshed[cache_key] = now
-        try:
-            client = client_pool.get(cache_key) if client_pool is not None else None
-            if client is None:
-                client = ResilientHTTPClient(timeout=timeout, block_private_networks=not allow_private_networks)
-                if client_pool is not None:
-                    client_pool[cache_key] = client
-            response = await client.request(
-                "GET",
-                url,
-                headers={"Accept": "application/json"},
-                retries=1,
-                max_response_bytes=max_response_bytes,
-                timeout=timeout,
-                total_timeout=timeout,
-            )
-            data = response.json()
-        except (httpx.HTTPError, ResponseTooLarge, RuntimeError, ValueError) as exc:
-            raise HTTPException(status_code=503, detail="JWT signing keys are temporarily unavailable") from exc
-        finally:
-            if client is not None and client_pool is None:
-                await client.close()
-        if (
-            not isinstance(data, dict)
-            or not isinstance(data.get("keys"), list)
-            or len(data["keys"]) > 128
-            or any(not isinstance(key, dict) for key in data["keys"])
-        ):
-            raise HTTPException(status_code=503, detail="JWT signing key endpoint returned invalid JWKS")
-        _jwks_refreshed[cache_key] = time.monotonic()
-        _jwks_cache[cache_key] = (_jwks_refreshed[cache_key], data)
+        with observe_jwks_refresh():
+            try:
+                client = client_pool.get(cache_key) if client_pool is not None else None
+                if client is None:
+                    client = ResilientHTTPClient(timeout=timeout, block_private_networks=not allow_private_networks)
+                    if client_pool is not None:
+                        client_pool[cache_key] = client
+                response = await client.request(
+                    "GET",
+                    url,
+                    headers={"Accept": "application/json"},
+                    retries=1,
+                    max_response_bytes=max_response_bytes,
+                    timeout=timeout,
+                    total_timeout=timeout,
+                )
+                data = response.json()
+            except (httpx.HTTPError, ResponseTooLarge, RuntimeError, ValueError) as exc:
+                raise HTTPException(status_code=503, detail="JWT signing keys are temporarily unavailable") from exc
+            finally:
+                if client is not None and client_pool is None:
+                    await client.close()
+            if (
+                not isinstance(data, dict)
+                or not isinstance(data.get("keys"), list)
+                or len(data["keys"]) > 128
+                or any(not isinstance(key, dict) for key in data["keys"])
+            ):
+                raise HTTPException(status_code=503, detail="JWT signing key endpoint returned invalid JWKS")
+            _jwks_refreshed[cache_key] = time.monotonic()
+            _jwks_cache[cache_key] = (_jwks_refreshed[cache_key], data)
         return data
 
 

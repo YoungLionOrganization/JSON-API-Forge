@@ -142,9 +142,14 @@ def test_unknown_kid_refresh_is_bounded(monkeypatch):
 
 def test_jwks_outage_is_coalesced_and_recovers_after_cooldown(monkeypatch):
     import httpx
+    from prometheus_client import REGISTRY
 
     import framework.security as security
 
+    def failure_count():
+        return REGISTRY.get_sample_value("json_api_forge_jwks_refresh_total", {"outcome": "failure"}) or 0
+
+    before = failure_count()
     clock = [100.0]
     calls = []
     failing = [True]
@@ -186,6 +191,7 @@ def test_jwks_outage_is_coalesced_and_recovers_after_cooldown(monkeypatch):
         with pytest.raises(HTTPException):
             await fetch()
         assert len(calls) == 3
+        assert failure_count() - before == 2
 
     asyncio.run(run())
 
