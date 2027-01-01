@@ -1112,7 +1112,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-libr
 - Cover sync/async parity where applicable and document compatibility implications.
 - Add focused regression tests and pass SDK CI; keep the PR independently reviewable.
 
-Static review: confirm behavior before implementation. Priority is an engineering impact estimate, not CVSS.
+**Verification evidence:** At 8de528b223a90eabf55a2936f51b57279529da46 on Linux CPython 3.12.14, `python -m pytest -q tests/test_mutation_replay.py tests/test_cluster_budget.py` passed 52 cases. Both clients simulated a lost RPC response. No independent endpoint saw the write. Only a peer in the explicitly named domain could replay the same body, key and request ID. Mock transports cannot prove an operator actually shares the SQL ledger. [SDK build](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53179801377) passed.
 
 ### 14.8 Add cluster-wide request deadline and failover attempt budget
 
@@ -1972,7 +1972,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-libr
 - Cover sync/async parity where applicable and document compatibility implications.
 - Add focused regression tests and pass SDK CI; keep the PR independently reviewable.
 
-Static review: confirm behavior before implementation. Priority is an engineering impact estimate, not CVSS.
+**Verification evidence:** At 8de528b223a90eabf55a2936f51b57279529da46, the [Python 3.13 distribution job](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53179801377/job/164681312274) passed both independent builds and the installed wheel and sdist step. In a separate environment for each artifact, contract-tests/installed_sdk.py verified exports, py.typed, package identity and sync/async response types. Strict mypy passed. The base install omitted YoungLion and both DDM adapters converted the mock response after installing the extra.
 
 ## 27.0 Server contract tests cross-platform CI and coverage
 

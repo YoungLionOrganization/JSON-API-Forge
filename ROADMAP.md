@@ -198,7 +198,7 @@ Dependencies: 1–6→7; 7→14/15; 5/6→9–11; 12→13→14→15; 3/4/6/7→1
   - [ ] 14.4 Preserve request and routing identity — [Architecture L1085–L1087](ARCHITECTURE.md#L1085-L1087)
   - [ ] 14.5 Handle all endpoints unavailable — [Architecture L1089–L1091](ARCHITECTURE.md#L1089-L1091)
   - [ ] 14.6 Qualify independent store failure — [Architecture L1093–L1095](ARCHITECTURE.md#L1093-L1095)
-  - [ ] 14.7 Protect cluster failover across independent idempotency stores — [#94](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/94) — [Architecture L1097–L1115](ARCHITECTURE.md#L1097-L1115)
+  - [x] 14.7 Protect cluster failover across independent idempotency stores — [#94](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/94) — [Architecture L1097–L1115](ARCHITECTURE.md#L1097-L1115)
   - [ ] 14.8 Add cluster-wide request deadline and failover attempt budget — [#98](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/98) — [Architecture L1117–L1137](ARCHITECTURE.md#L1117-L1137)
   - [ ] 14.9 Expose structured cluster failure diagnostics — [#104](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/104) — [Architecture L1139–L1159](ARCHITECTURE.md#L1139-L1159)
 
@@ -344,7 +344,7 @@ Dependencies: 1–6→7; 7→14/15; 5/6→9–11; 12→13→14→15; 3/4/6/7→1
   - [ ] 26.5 Maintain compatibility matrix — [Architecture L1929–L1931](ARCHITECTURE.md#L1929-L1931)
   - [ ] 26.6 Keep package metadata truthful — [Architecture L1933–L1935](ARCHITECTURE.md#L1933-L1935)
   - [ ] 26.7 Validate minimum and maximum supported HTTPX versions — [#139](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/139) — [Architecture L1937–L1955](ARCHITECTURE.md#L1937-L1955)
-  - [ ] 26.8 Add installed-wheel public typing and import contract gate — [#140](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/140) — [Architecture L1957–L1975](ARCHITECTURE.md#L1957-L1975)
+  - [x] 26.8 Add installed-wheel public typing and import contract gate — [#140](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/140) — [Architecture L1957–L1975](ARCHITECTURE.md#L1957-L1975)
 
 ### 27. Server contract tests cross-platform CI and coverage (P0)
 
