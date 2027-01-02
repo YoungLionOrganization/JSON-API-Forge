@@ -60,3 +60,40 @@ async def test_expired_attempts_drain_in_batches_without_removing_live_locks(tmp
     finally:
         await first.dispose()
         await second.dispose()
+
+
+@pytest.mark.asyncio
+async def test_concurrent_workers_record_one_shared_lockout(tmp_path, monkeypatch):
+    import asyncio
+
+    now = datetime(2027, 1, 1, tzinfo=timezone.utc)
+    monkeypatch.setattr(editor_identity, "_now", lambda: now)
+    settings = Settings(_env_file=None, editor_login_max_attempts=3, editor_login_window_seconds=60, editor_login_lock_seconds=300)
+    url = f"sqlite+aiosqlite:///{tmp_path / 'shared.db'}"
+    first, second = create_async_engine(url), create_async_engine(url)
+    writer, peer = EditorIdentityStore(first, settings), EditorIdentityStore(second, settings)
+    try:
+        await init_editor_identity(first)
+        key = writer._attempt_key("one", "127.0.0.1")
+        results = await asyncio.gather(
+            *(store._record_login_failure(key) for store in (writer, peer, writer, peer)), return_exceptions=True
+        )
+        assert results == [None] * 4
+        for store in (writer, peer):
+            with pytest.raises(HTTPException) as error:
+                await store._assert_login_available(key)
+            assert error.value.status_code == 429
+
+        now += timedelta(seconds=61)
+        await peer._record_login_failure(key)
+        with pytest.raises(HTTPException) as locked:
+            await writer._assert_login_available(key)
+        assert locked.value.headers["Retry-After"] == "239"
+        now += timedelta(seconds=239)
+        await peer._record_login_failure(key)
+        await writer._assert_login_available(key)
+        async with first.connect() as conn:
+            assert await conn.scalar(select(editor_login_attempts.c.failures)) == 1
+    finally:
+        await first.dispose()
+        await second.dispose()

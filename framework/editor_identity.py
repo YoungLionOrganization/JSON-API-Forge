@@ -648,25 +648,36 @@ class EditorIdentityStore:
         now = _now()
         window = timedelta(seconds=self.settings.editor_login_window_seconds)
         async with self.engine.begin() as connection:
-            row = (
-                (await connection.execute(select(editor_login_attempts).where(editor_login_attempts.c.attempt_key == attempt_key)))
-                .mappings()
-                .first()
-            )
-            failures = 1 if not row or now - _utc(row["window_started_at"]) > window else int(row["failures"]) + 1
-            started = now if not row or now - _utc(row["window_started_at"]) > window else row["window_started_at"]
-            locked = (
-                now + timedelta(seconds=self.settings.editor_login_lock_seconds)
-                if failures >= self.settings.editor_login_max_attempts
-                else None
-            )
-            values = dict(failures=failures, window_started_at=started, locked_until=locked)
-            if row:
-                await connection.execute(
-                    update(editor_login_attempts).where(editor_login_attempts.c.attempt_key == attempt_key).values(**values)
+            table = editor_login_attempts
+            match = table.c.attempt_key == attempt_key
+            if connection.dialect.name == "sqlite":
+                # SQLite ignores FOR UPDATE. Take the writer lock before reading.
+                await connection.execute(update(table).where(match).values(failures=table.c.failures))
+            statement = select(table).where(match).with_for_update()
+            row = (await connection.execute(statement)).mappings().first()
+            if row is None:
+                try:
+                    async with connection.begin_nested():
+                        await connection.execute(insert(table).values(attempt_key=attempt_key, failures=1, window_started_at=now))
+                except IntegrityError:
+                    # Another worker created this key before the insert. Lock its
+                    # committed row and count this failure against the same window.
+                    row = (await connection.execute(statement)).mappings().first()
+                    if row is None:
+                        raise
+            if row is not None and (row["locked_until"] is None or _utc(row["locked_until"]) <= now):
+                reset = now - _utc(row["window_started_at"]) > window
+                failures = 1 if reset else int(row["failures"]) + 1
+                locked = (
+                    now + timedelta(seconds=self.settings.editor_login_lock_seconds)
+                    if failures >= self.settings.editor_login_max_attempts
+                    else None
                 )
-            else:
-                await connection.execute(insert(editor_login_attempts).values(attempt_key=attempt_key, **values))
+                await connection.execute(
+                    update(table)
+                    .where(match)
+                    .values(failures=failures, window_started_at=now if reset else row["window_started_at"], locked_until=locked)
+                )
             expired = await self._prune_login_attempts(connection, now, window)
         observe_editor_login(expired=expired)
 
