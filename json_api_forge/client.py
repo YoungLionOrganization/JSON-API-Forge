@@ -385,15 +385,20 @@ async def _bounded_content_async(response: httpx.Response, max_response_bytes: i
 class _Download:
     """A single pass over an identity-encoded response, without retaining previous chunks."""
 
-    def __init__(self, limit: int, expected_sha256: str | None, deadline: Deadline):
+    def __init__(self, limit: int, expected_sha256: str | None, expected_size: int | None, deadline: Deadline):
         if expected_sha256 is not None and (not isinstance(expected_sha256, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", expected_sha256)):
             raise ValueError("expected_sha256 must contain 64 hexadecimal characters")
+        if expected_size is not None:
+            if type(expected_size) is not int or expected_size < 0:
+                raise ValueError("expected_size must be a non-negative integer")
+            if expected_size > limit:
+                raise ForgeResponseTooLarge(f"Expected size exceeds max_response_bytes={limit}")
         self.limit = limit
         self.expected = expected_sha256.lower() if expected_sha256 else None
         self.digest = hashlib.sha256() if self.expected else None
         self.deadline = deadline
         self.size = 0
-        self.length: int | None = None
+        self.length = expected_size
 
     def check(self, response: httpx.Response) -> None:
         self.deadline.remaining()
@@ -406,15 +411,20 @@ class _Download:
         if length is not None:
             if not re.fullmatch(r"[0-9]{1,20}", length):
                 raise ForgeIntegrityError("Invalid response length")
-            self.length = int(length)
-            if self.length > self.limit:
+            declared = int(length)
+            if declared > self.limit:
                 raise ForgeResponseTooLarge(f"Response exceeds max_response_bytes={self.limit}")
+            if self.length is not None and declared != self.length:
+                raise ForgeIntegrityError("Response length mismatch")
+            self.length = declared
 
     def accept(self, chunk: bytes) -> bytes:
         self.deadline.remaining()
         self.size += len(chunk)
         if self.size > self.limit:
             raise ForgeResponseTooLarge(f"Response exceeds max_response_bytes={self.limit}")
+        if self.length is not None and self.size > self.length:
+            raise ForgeIntegrityError("Response length mismatch")
         if self.digest is not None:
             self.digest.update(chunk)
         return chunk
@@ -581,13 +591,14 @@ class ForgeClient:
         request_id: str | None = None,
         max_response_bytes: int | None = None,
         expected_sha256: str | None = None,
+        expected_size: int | None = None,
     ) -> Iterator[ForgeResponse[Iterator[bytes]]]:
         """Stream one GET. Consume the iterator to EOF to verify length and optional SHA-256."""
         limit = _validate_response_budget(
             self.max_response_bytes if max_response_bytes is None else max_response_bytes, self._max_response_bytes_ceiling
         )
         deadline = Deadline(self.retry_policy.total_timeout if self.retry_policy else None)
-        download = _Download(limit, expected_sha256, deadline)
+        download = _Download(limit, expected_sha256, expected_size, deadline)
         path = _relative_path(path)
         fields = _headers(self.api_key, request_id, None, headers, bearer_token=self.bearer_token)
         remaining = deadline.remaining()
@@ -895,13 +906,14 @@ class AsyncForgeClient:
         request_id: str | None = None,
         max_response_bytes: int | None = None,
         expected_sha256: str | None = None,
+        expected_size: int | None = None,
     ) -> AsyncIterator[ForgeResponse[AsyncIterator[bytes]]]:
         """Stream one GET. Consume the iterator to EOF to verify length and optional SHA-256."""
         limit = _validate_response_budget(
             self.max_response_bytes if max_response_bytes is None else max_response_bytes, self._max_response_bytes_ceiling
         )
         deadline = Deadline(self.retry_policy.total_timeout if self.retry_policy else None)
-        download = _Download(limit, expected_sha256, deadline)
+        download = _Download(limit, expected_sha256, expected_size, deadline)
         path = _relative_path(path)
         fields = _headers(self.api_key, request_id, None, headers, bearer_token=self.bearer_token)
         remaining = deadline.remaining()

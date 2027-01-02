@@ -256,3 +256,43 @@ async def test_attachment_stream_refuses_partial_or_denied_response(asynchronous
     else:
         with sdk.EditorControlPlaneClient("https://forge.test", transport=transport) as client:
             await check()
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_trusted_size_is_checked_without_relying_on_content_length(tmp_path, asynchronous):
+    target = tmp_path / "item"
+    target.write_bytes(b"previous")
+    sources = []
+
+    def serve(request):
+        sources.append(Source(1))
+        headers = {"Content-Length": str(CHUNK)} if len(sources) == 3 else {}
+        return httpx.Response(200, stream=sources[-1], headers=headers)
+
+    async def exercise(client):
+        client.set_session_token("jfe_session_" + "A" * 48)
+
+        async def download(size):
+            response = client.download_attachment("item", target, expected_size=size)
+            return await response if asynchronous else response
+
+        for size in (-1, True, "1", 1.5):
+            with pytest.raises(ValueError):
+                await download(size)
+        with pytest.raises(sdk.ForgeResponseTooLarge):
+            await download(client.max_attachment_bytes + 1)
+        assert not sources
+        for size in (CHUNK + 1, CHUNK - 1, 0):
+            with pytest.raises(sdk.ForgeIntegrityError):
+                await download(size)
+            assert target.read_bytes() == b"previous" and list(tmp_path.iterdir()) == [target]
+        assert (await download(CHUNK)).data.read_bytes() == b"x" * CHUNK
+        assert len(sources) == 4 and all(source.closed == 1 for source in sources)
+
+    transport = httpx.MockTransport(serve)
+    if asynchronous:
+        async with sdk.AsyncEditorControlPlaneClient("https://forge.test", transport=transport) as client:
+            await exercise(client)
+    else:
+        with sdk.EditorControlPlaneClient("https://forge.test", transport=transport) as client:
+            await exercise(client)

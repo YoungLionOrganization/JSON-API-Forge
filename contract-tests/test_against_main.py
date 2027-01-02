@@ -169,9 +169,14 @@ def test_python_sdk_against_main_control_plane(tmp_path: Path) -> None:
                 source = tmp_path / "Çağrı dosyası.txt"
                 source.write_text("Unicode içerik: Azərbaycan — Türkiye", encoding="utf-8")
                 uploaded = await control.upload_attachment(area.data["id"], source)
-                assert (await control.attachments(area.data["id"])).data["attachments"][0]["id"] == uploaded.data["id"]
+                metadata = (await control.attachments(area.data["id"])).data["attachments"][0]
+                assert metadata["id"] == uploaded.data["id"]
+                assert metadata["size"] == source.stat().st_size
+                assert metadata["sha256"] == uploaded.data["sha256"]
                 target = tmp_path / "real-download.txt"
-                await control.download_attachment(uploaded.data["id"], target)
+                await control.download_attachment(
+                    metadata["id"], target, expected_sha256=metadata["sha256"], expected_size=metadata["size"]
+                )
                 assert target.read_text(encoding="utf-8") == "Unicode içerik: Azərbaycan — Türkiye"
                 call = await control.start_call(area.data["id"], mode="audio")
                 ticket = await control.call_ticket(call.data["id"])

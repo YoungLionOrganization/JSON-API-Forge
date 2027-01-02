@@ -98,7 +98,7 @@ hex digest from a trusted source when available. This method enforces the
 client's response ceiling and accepts an optional `max_response_bytes`.
 
 ```python
-with client.stream_bytes("exports/current", expected_sha256=trusted_digest) as response:
+with client.stream_bytes("exports/current", expected_sha256=trusted_digest, expected_size=trusted_byte_count) as response:
     for chunk in response.data:
         staging_file.write(chunk)
 ```
@@ -243,8 +243,8 @@ Multipart file uploads are never retried or failed over automatically, even with
 - Adopted access tokens are removed from returned payloads and cleared on logout, close or HTTP 401.
 - Response and attachment sizes are bounded.
 - Uploads open regular non-symlink files with no-follow protection where supported, verify file identity and upload a bounded snapshot.
-- Both control-plane clients expose `stream_attachment(attachment_id, expected_sha256=...)` with the same iterator contract as `stream_bytes` and the attachment byte budget. Only a complete HTTP 200 response is accepted.
-- For a file, `download_attachment(attachment_id, path, expected_sha256=...)` streams into a private staging file. A supplied digest is optional and must come from a trusted source. An incomplete body, digest mismatch or cancelled transfer discards the partial file before publication. Cancellation during final publication waits for the worker and can leave a complete new file. Inspect the destination before retrying.
+- Both control-plane clients expose `stream_attachment(attachment_id, expected_sha256=..., expected_size=...)` with the same iterator contract as `stream_bytes` and the attachment byte budget. Only a complete HTTP 200 response is accepted.
+- For a file, `download_attachment(attachment_id, path, expected_sha256=..., expected_size=...)` streams into a private staging file. Both expectations are optional. Use the `sha256` and `size` from the same trusted attachment record returned by `attachments(area_id)` for the selected ID. Neither field authenticates the source. A non-negative integer size is checked even without a Content-Length header. A length or digest mismatch raises `ForgeIntegrityError`. An expectation above the configured byte limit raises `ForgeResponseTooLarge` before the request. An incomplete body, digest mismatch or cancelled transfer discards the partial file before publication. Cancellation during final publication waits for the worker and can leave a complete new file. Inspect the destination before retrying.
 - Use `download_attachment(attachment_id, path, overwrite=False)` to preserve an existing destination. A file or symlink already there raises `FileExistsError`, including one created while the request was pending. Windows uses a non-replacing rename. POSIX uses a hard link and fails if the filesystem cannot create one. For compatibility the default remains `overwrite=True`, which replaces the selected name atomically. Both modes reject an existing directory.
 - Downloads resolve the selected parent and capture its filesystem identity before the request. A detected parent change aborts publication. On supported POSIX systems the SDK creates, replaces and removes the temporary file relative to the verified directory descriptor and syncs the directory after replacement. A final symlink is replaced without modifying its target.
 - A file sync failure before publication leaves any original file in place. If the directory sync or close fails after publication, `ForgeAttachmentDurabilityError` (also an `OSError`) reports `committed=True` and the resolved `destination`. The new file is visible but may not survive a crash. Inspect its contents and resolve the filesystem error before retrying. A blind retry can overwrite a newer file.

@@ -819,7 +819,9 @@ class EditorControlPlaneClient(_ControlPlaneBase):
         return _object_response(response)
 
     @contextmanager
-    def stream_attachment(self, attachment_id: str, *, expected_sha256: str | None = None) -> Iterator[ForgeResponse[Iterator[bytes]]]:
+    def stream_attachment(
+        self, attachment_id: str, *, expected_sha256: str | None = None, expected_size: int | None = None
+    ) -> Iterator[ForgeResponse[Iterator[bytes]]]:
         with ExitStack() as stack:
             with self._download_headers() as headers:
                 response = stack.enter_context(
@@ -828,6 +830,7 @@ class EditorControlPlaneClient(_ControlPlaneBase):
                         headers=headers,
                         max_response_bytes=self.max_attachment_bytes,
                         expected_sha256=expected_sha256,
+                        expected_size=expected_size,
                     )
                 )
                 if response.status_code != 200:
@@ -841,9 +844,10 @@ class EditorControlPlaneClient(_ControlPlaneBase):
         *,
         overwrite: bool = True,
         expected_sha256: str | None = None,
+        expected_size: int | None = None,
     ) -> ForgeResponse[Path]:
         destination = _download_target(target, overwrite)
-        with self.stream_attachment(attachment_id, expected_sha256=expected_sha256) as response:
+        with self.stream_attachment(attachment_id, expected_sha256=expected_sha256, expected_size=expected_size) as response:
             with _stage_download(destination, overwrite) as handle:
                 for chunk in response.data:
                     if not isinstance(chunk, bytes):
@@ -1185,7 +1189,7 @@ class AsyncEditorControlPlaneClient(_ControlPlaneBase):
 
     @asynccontextmanager
     async def stream_attachment(
-        self, attachment_id: str, *, expected_sha256: str | None = None
+        self, attachment_id: str, *, expected_sha256: str | None = None, expected_size: int | None = None
     ) -> AsyncIterator[ForgeResponse[AsyncIterator[bytes]]]:
         async with AsyncExitStack() as stack:
             with self._download_headers() as headers:
@@ -1195,6 +1199,7 @@ class AsyncEditorControlPlaneClient(_ControlPlaneBase):
                         headers=headers,
                         max_response_bytes=self.max_attachment_bytes,
                         expected_sha256=expected_sha256,
+                        expected_size=expected_size,
                     )
                 )
                 if response.status_code != 200:
@@ -1208,9 +1213,10 @@ class AsyncEditorControlPlaneClient(_ControlPlaneBase):
         *,
         overwrite: bool = True,
         expected_sha256: str | None = None,
+        expected_size: int | None = None,
     ) -> ForgeResponse[Path]:
         destination = await run_io(_download_target, target, overwrite)
-        async with self.stream_attachment(attachment_id, expected_sha256=expected_sha256) as response:
+        async with self.stream_attachment(attachment_id, expected_sha256=expected_sha256, expected_size=expected_size) as response:
             async with _stage_download_async(destination, overwrite) as handle:
                 async for chunk in response.data:
                     if not isinstance(chunk, bytes):
