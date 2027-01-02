@@ -131,6 +131,8 @@ query plan and provision that index through normal database maintenance.
 
 ### Active account sessions
 
+Session creation rechecks the account under a database lock. If the password changed or the account was disabled during login, the server returns 401 and issues no session.
+
 Use `GET /__forge/editor/v1/auth/sessions` with a bearer session to list your active sessions, newest first. Each item in `sessions` has an opaque `id`, `user_id`, a `current` flag, and UTC timestamps for creation, last activity (updated at most once per minute), absolute expiry and idle expiry. The response disables caching. Use `limit` (1–200, default 50), `offset` (0–1,000,000) and `has_more`. Refresh before making a selection if sessions changed while paging.
 
 Send `DELETE /__forge/editor/v1/auth/sessions/{id}` to revoke that session, including the current one. Success returns 204 and records a `session.revoke` audit event against the account. Subsequent authentication with that session fails. Missing, expired, already revoked and out-of-scope IDs return 404. The Founder can pass the `user_id` query parameter to any session management operation to manage another account. Other accounts receive 403 for cross-account requests. Legacy token access is excluded.

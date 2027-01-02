@@ -610,7 +610,7 @@ class EditorIdentityStore:
         except IntegrityError as exc:
             raise HTTPException(status_code=409, detail="Username is already in use") from exc
         principal = EditorPrincipal(user_id, username, display_name, True, None)
-        token = await self._new_session(principal, user_agent)
+        token = await self._new_session(principal, user_agent, password_hash)
         return principal, token
 
     def _attempt_key(self, username: str, client_ip: str) -> str:
@@ -701,14 +701,25 @@ class EditorIdentityStore:
         async with self.engine.begin() as connection:
             await connection.execute(delete(editor_login_attempts).where(editor_login_attempts.c.attempt_key == attempt_key))
         principal = EditorPrincipal(row["id"], row["username"], row["display_name"], bool(row["is_founder"]), None)
-        token = await self._new_session(principal, user_agent)
+        token = await self._new_session(principal, user_agent, row["password_hash"])
         return principal, token
 
-    async def _new_session(self, principal: EditorPrincipal, user_agent: str) -> str:
+    @staticmethod
+    async def _locked_user(connection: AsyncConnection, user_id: str):
+        if connection.dialect.name == "sqlite":
+            # SQLite ignores FOR UPDATE. Acquire its writer lock before reading the snapshot.
+            await connection.execute(update(editor_users).where(editor_users.c.id == user_id).values(active=editor_users.c.active))
+        return (await connection.execute(select(editor_users).where(editor_users.c.id == user_id).with_for_update())).mappings().first()
+
+    async def _new_session(self, principal: EditorPrincipal, user_agent: str, verified_hash: str) -> str:
         token = "jfe_session_" + secrets.token_urlsafe(48)
         digest = _token_hash(token)
         now = _now()
         async with self.engine.begin() as connection:
+            # Password verification runs outside the transaction. Serialize issuance with account changes.
+            user = await self._locked_user(connection, principal.user_id)
+            if not user or not user["active"] or not hmac.compare_digest(user["password_hash"], verified_hash):
+                raise HTTPException(401, "Invalid username or password")
             await connection.execute(
                 delete(editor_sessions).where(
                     or_(editor_sessions.c.expires_at <= now, editor_sessions.c.idle_expires_at <= now, editor_sessions.c.revoked.is_(True))
@@ -1170,7 +1181,7 @@ class EditorIdentityStore:
         except IntegrityError as exc:
             raise HTTPException(status_code=409, detail="Username is already in use") from exc
         principal = EditorPrincipal(user_id, username, display_name, False, None)
-        return principal, await self._new_session(principal, user_agent)
+        return principal, await self._new_session(principal, user_agent, password_hash)
 
     async def list_members(self) -> list[dict[str, Any]]:
         statement = select(editor_users).order_by(editor_users.c.is_founder.desc(), editor_users.c.display_name)
@@ -1222,12 +1233,7 @@ class EditorIdentityStore:
         requested = list(dict.fromkeys(requested))
         now = _now()
         async with self.engine.begin() as connection:
-            if connection.dialect.name == "sqlite":
-                # SQLite ignores FOR UPDATE. Acquire its writer lock before reading the snapshot.
-                await connection.execute(update(editor_users).where(editor_users.c.id == user_id).values(active=editor_users.c.active))
-            target = (
-                (await connection.execute(select(editor_users).where(editor_users.c.id == user_id).with_for_update())).mappings().first()
-            )
+            target = await self._locked_user(connection, user_id)
             if not target:
                 raise HTTPException(status_code=404, detail="Member not found")
             if target["is_founder"]:

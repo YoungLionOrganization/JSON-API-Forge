@@ -713,3 +713,28 @@ def test_revoke_all_sessions_is_scoped_and_audited(tmp_path):
         assert all(session["id"] not in str(revocations) for session in active)
         assert client.post(revoke, headers=founder).status_code == 204
         assert client.get(sessions, headers=founder).status_code == 401
+
+
+@pytest.mark.parametrize("change", [{"active": False}, {"password_hash": "replaced"}])
+def test_login_rechecks_account_before_issuing_session(tmp_path, monkeypatch, change):
+    from sqlalchemy import update
+
+    from framework.editor_identity import EditorIdentityStore, editor_users
+
+    app, _ = _account_app(tmp_path)
+    new_session = EditorIdentityStore._new_session
+
+    async def change_before_insert(store, principal, *args, **kwargs):
+        async with store.engine.begin() as conn:
+            await conn.execute(update(editor_users).where(editor_users.c.id == principal.user_id).values(**change))
+        return await new_session(store, principal, *args, **kwargs)
+
+    with TestClient(app) as client:
+        founder = {"Authorization": f"Bearer {_founder(client)}"}
+        _register_worker(client, founder)
+        monkeypatch.setattr(EditorIdentityStore, "_new_session", change_before_insert)
+        response = client.post(
+            "/__forge/editor/v1/auth/login", json={"username": "worker.one", "password": "Copper falcon maps quiet valleys 84!"}
+        )
+        assert response.status_code == 401
+        assert "access_token" not in response.json()
