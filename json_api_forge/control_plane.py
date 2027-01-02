@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 import secrets
@@ -7,6 +8,7 @@ import stat
 import tempfile
 from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from contextlib import AsyncExitStack, ExitStack, asynccontextmanager, contextmanager
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from threading import RLock
@@ -27,7 +29,14 @@ from .client import (
     _segment,
     _validate_response_budget,
 )
-from .errors import ForgeAttachmentDurabilityError, ForgeDocumentConflict, ForgeHTTPError, ForgeSessionError, ForgeSessionExpired
+from .errors import (
+    ForgeAttachmentCommittedOnCancel,
+    ForgeAttachmentDurabilityError,
+    ForgeDocumentConflict,
+    ForgeHTTPError,
+    ForgeSessionError,
+    ForgeSessionExpired,
+)
 from .models import ForgeResponse, JsonObject
 from .options import TransportOptions
 
@@ -263,11 +272,16 @@ def _atomic_save(temporary: Path, final: Path, directory: int | None, overwrite:
         os.link(temporary, final, src_dir_fd=directory, dst_dir_fd=directory)
 
 
+@dataclass
+class _DownloadOutcome:
+    committed: bool = False
+    durability_error: ForgeAttachmentDurabilityError | None = None
+
+
 @contextmanager
-def _stage_download(target: tuple[Path, os.stat_result], overwrite: bool) -> Iterator[BinaryIO]:
+def _stage_download(target: tuple[Path, os.stat_result], overwrite: bool, outcome: _DownloadOutcome) -> Iterator[BinaryIO]:
     destination, identity = target
     parent = destination.parent
-    committed = False
     try:
         with _destination_directory(parent, identity) as directory:
             # Keep all operations relative to the same open directory where supported.
@@ -285,13 +299,13 @@ def _stage_download(target: tuple[Path, os.stat_result], overwrite: bool) -> Ite
                 _check_parent(parent, identity)
                 final = base / destination.name
                 _atomic_save(temporary, final, directory, overwrite)
-                committed = True
+                outcome.committed = True
                 if not overwrite and os.name != "nt":
                     os.unlink(temporary, dir_fd=directory)
                 if directory is not None:
                     os.fsync(directory)
             finally:
-                if not committed:
+                if not outcome.committed:
                     if directory is None:
                         _check_parent(parent, identity)
                     try:
@@ -299,14 +313,15 @@ def _stage_download(target: tuple[Path, os.stat_result], overwrite: bool) -> Ite
                     except FileNotFoundError:
                         pass
     except OSError as exc:
-        if committed:
-            raise ForgeAttachmentDurabilityError(destination) from exc
+        if outcome.committed:
+            outcome.durability_error = ForgeAttachmentDurabilityError(destination)
+            raise outcome.durability_error from exc
         raise
 
 
 @asynccontextmanager
-async def _stage_download_async(target: tuple[Path, os.stat_result], overwrite: bool) -> AsyncIterator[BinaryIO]:
-    stage = _stage_download(target, overwrite)
+async def _stage_download_async(target: tuple[Path, os.stat_result], overwrite: bool, outcome: _DownloadOutcome) -> AsyncIterator[BinaryIO]:
+    stage = _stage_download(target, overwrite, outcome)
     try:
         yield await run_io(stage.__enter__)
     except BaseException as exc:
@@ -848,7 +863,7 @@ class EditorControlPlaneClient(_ControlPlaneBase):
     ) -> ForgeResponse[Path]:
         destination = _download_target(target, overwrite)
         with self.stream_attachment(attachment_id, expected_sha256=expected_sha256, expected_size=expected_size) as response:
-            with _stage_download(destination, overwrite) as handle:
+            with _stage_download(destination, overwrite, _DownloadOutcome()) as handle:
                 for chunk in response.data:
                     if not isinstance(chunk, bytes):
                         raise ForgeHTTPError(response.status_code, "Attachment response was not binary", response.request_id)
@@ -1216,12 +1231,19 @@ class AsyncEditorControlPlaneClient(_ControlPlaneBase):
         expected_size: int | None = None,
     ) -> ForgeResponse[Path]:
         destination = await run_io(_download_target, target, overwrite)
-        async with self.stream_attachment(attachment_id, expected_sha256=expected_sha256, expected_size=expected_size) as response:
-            async with _stage_download_async(destination, overwrite) as handle:
-                async for chunk in response.data:
-                    if not isinstance(chunk, bytes):
-                        raise ForgeHTTPError(response.status_code, "Attachment response was not binary", response.request_id)
-                    await run_io(handle.write, chunk)
+        outcome = _DownloadOutcome()
+        try:
+            async with self.stream_attachment(attachment_id, expected_sha256=expected_sha256, expected_size=expected_size) as response:
+                async with _stage_download_async(destination, overwrite, outcome) as handle:
+                    async for chunk in response.data:
+                        if not isinstance(chunk, bytes):
+                            raise ForgeHTTPError(response.status_code, "Attachment response was not binary", response.request_id)
+                        await run_io(handle.write, chunk)
+        except asyncio.CancelledError:
+            # run_io drains the final worker before this state is inspected.
+            if outcome.committed:
+                raise ForgeAttachmentCommittedOnCancel(destination[0]) from outcome.durability_error
+            raise
         return _copy_response(response, destination[0])
 
     async def start_call(self, area_id: str, *, mode: str = "video") -> ForgeResponse[JsonObject]:

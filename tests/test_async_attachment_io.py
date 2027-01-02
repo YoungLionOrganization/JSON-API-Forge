@@ -238,3 +238,58 @@ async def test_failed_snapshot_is_reported_without_attempting_upload(tmp_path: P
         with pytest.raises(ValueError, match="unavailable"):
             await client.upload_attachment("area", tmp_path / "missing")
     assert not requests
+
+
+@pytest.mark.parametrize("directory_sync", [False, True])
+@pytest.mark.parametrize("sync_fails", [False, True])
+async def test_cancellation_during_sync_reports_published_bytes(tmp_path, monkeypatch, directory_sync, sync_fails):
+    import os
+    import stat
+
+    import json_api_forge as sdk
+
+    if directory_sync and not control_plane._DIRECTORY_FDS:
+        pytest.skip("no directory sync on this platform")
+    target = tmp_path / "download"
+    target.write_bytes(b"old")
+    sync = os.fsync
+    entered = threading.Event()
+    resume = threading.Event()
+
+    def delayed_sync(fd):
+        if stat.S_ISDIR(os.fstat(fd).st_mode) == directory_sync:
+            entered.set()
+            assert resume.wait(5)
+            if sync_fails:
+                raise OSError("failed sync")
+        sync(fd)
+
+    monkeypatch.setattr(os, "fsync", delayed_sync)
+    async with AsyncEditorControlPlaneClient(
+        "https://forge.test", transport=httpx.MockTransport(lambda _: httpx.Response(200, content=b"new"))
+    ) as client:
+        client.set_session_token(SESSION)
+        task = asyncio.create_task(client.download_attachment("one", target))
+        try:
+            assert await asyncio.to_thread(entered.wait, 2)
+            assert target.read_bytes() == (b"new" if directory_sync else b"old")
+            for _ in range(2):
+                task.cancel()
+                await asyncio.sleep(0)
+                assert not task.done()
+        finally:
+            resume.set()
+        with pytest.raises(asyncio.CancelledError) as error:
+            await task
+        assert task.cancelled()
+    assert list(tmp_path.iterdir()) == [target]
+    if sync_fails and not directory_sync:
+        assert target.read_bytes() == b"old"
+        assert not getattr(error.value, "committed", False)
+    else:
+        assert target.read_bytes() == b"new"
+        assert isinstance(error.value, sdk.ForgeAttachmentCommittedOnCancel)
+        assert error.value.destination == target.resolve()
+        assert error.value.committed
+        assert str(tmp_path) not in str(error.value)
+        assert isinstance(error.value.__cause__, sdk.ForgeAttachmentDurabilityError) == sync_fails

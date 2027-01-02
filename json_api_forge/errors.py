@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -37,6 +38,16 @@ class ForgeAttachmentDurabilityError(ForgeError, OSError):
 
     def __init__(self, destination: Path):
         super().__init__("Attachment committed, but durability is uncertain. Inspect the destination before retrying.")
+        self.destination = destination
+
+
+class ForgeAttachmentCommittedOnCancel(asyncio.CancelledError):
+    """The download was cancelled but the complete attachment was published."""
+
+    committed = True
+
+    def __init__(self, destination: Path):
+        super().__init__("Attachment committed during cancellation. Inspect the destination before retrying.")
         self.destination = destination
 
 

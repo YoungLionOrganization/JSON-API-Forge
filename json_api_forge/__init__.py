@@ -11,6 +11,7 @@ from .enterprise import (
 )
 from .errors import (
     ClusterAttempt,
+    ForgeAttachmentCommittedOnCancel,
     ForgeAttachmentDurabilityError,
     ForgeClusterUnavailable,
     ForgeDeadlineExceeded,
@@ -36,6 +37,7 @@ __all__ = [
     "BulkResult",
     "CircuitBreakerPolicy",
     "ClusterAttempt",
+    "ForgeAttachmentCommittedOnCancel",
     "ForgeAttachmentDurabilityError",
     "ForgeClient",
     "ForgeCluster",
