@@ -915,6 +915,7 @@ void MainWindow::loadDocument(const QString &path, const QByteArray &content, co
     m_pendingOpenOperation.clear();
     m_currentDocument = path;
     m_currentSha256 = sha256;
+    m_baseBytes = content;
     watchLocalDocument();
     m_updatingEditor = true;
     m_codeEditor->setPlainText(QString::fromUtf8(content));
@@ -1013,6 +1014,7 @@ void MainWindow::saveDocument()
         m_pendingSaveProject = m_currentProject;
         m_pendingSaveDocument = m_currentDocument;
         m_pendingSaveDigest = DocumentCodec::sha256(bytes);
+        m_pendingSaveBytes = bytes;
         updateSaveAction();
         m_api->saveDocument(m_currentProject, m_currentDocument, bytes, m_currentSha256);
         return;
@@ -1056,6 +1058,7 @@ void MainWindow::saveDocument()
         return;
     }
     m_currentSha256 = DocumentCodec::sha256(bytes);
+    m_baseBytes = bytes;
     watchLocalDocument();
     setDirty(false);
     if (m_currentDocument.startsWith(QStringLiteral("graphs/"))) {
@@ -1334,6 +1337,7 @@ void MainWindow::showCodeMode()
 void MainWindow::showWelcome()
 {
     m_currentDocument.clear();
+    m_baseBytes.clear();
     watchLocalDocument();
     m_currentSha256.clear();
     m_pendingOpenOperation.clear();
@@ -1607,7 +1611,8 @@ void MainWindow::handleApiJson(const QString &operation, const QJsonObject &payl
             return;
         }
         if (m_currentProject == m_pendingSaveProject && m_currentDocument == m_pendingSaveDocument) {
-            m_currentSha256 = payload.value(QStringLiteral("sha256")).toString(serverDigest);
+            m_currentSha256 = serverDigest;
+            m_baseBytes = serverBytes;
             if (DocumentCodec::sha256(currentEditorBytes()) == m_pendingSaveDigest) {
                 setDirty(false);
                 showStatusMessage(QStringLiteral("The timed-out save was confirmed on the server."), 7000);
@@ -1636,7 +1641,14 @@ void MainWindow::handleApiJson(const QString &operation, const QJsonObject &payl
         if (m_pendingSaveDocument.isEmpty()
             || operation != QStringLiteral("save:%1:%2").arg(m_pendingSaveProject, m_pendingSaveDocument)) { return; }
         if (m_currentProject == m_pendingSaveProject && m_currentDocument == m_pendingSaveDocument) {
-            m_currentSha256 = payload.value(QStringLiteral("sha256")).toString();
+            if (payload.value(QStringLiteral("sha256")).toString() != m_pendingSaveDigest) {
+                clearPendingSave();
+                setDirty(true);
+                showStatusMessage(tr("Save response did not match the submitted revision. Check the server before saving again."), 8000);
+                return;
+            }
+            m_currentSha256 = m_pendingSaveDigest;
+            m_baseBytes = m_pendingSaveBytes;
             if (DocumentCodec::sha256(currentEditorBytes()) == m_pendingSaveDigest) {
                 setDirty(false);
                 showStatusMessage(QStringLiteral("Server validated and atomically saved %1").arg(m_currentDocument));
@@ -1848,8 +1860,9 @@ void MainWindow::showSaveConflict(const QJsonObject &serverDocument)
     connect(copyLocal, &QPushButton::clicked, &dialog, [localEditor] {
         QApplication::clipboard()->setText(localEditor->toPlainText());
     });
-    connect(keepLocal, &QPushButton::clicked, &dialog, [this, &dialog, serverSha] {
+    connect(keepLocal, &QPushButton::clicked, &dialog, [this, &dialog, serverSha, serverBytes] {
         m_currentSha256 = serverSha;
+        m_baseBytes = serverBytes;
         setDirty(true);
         dialog.done(2);
     });
@@ -1898,6 +1911,7 @@ void MainWindow::clearPendingSave()
     m_pendingSaveProject.clear();
     m_pendingSaveDocument.clear();
     m_pendingSaveDigest.clear();
+    m_pendingSaveBytes.clear();
     updateSaveAction();
 }
 

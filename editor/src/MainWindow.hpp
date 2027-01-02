@@ -142,6 +142,7 @@ private:
     QString m_currentProjectPath;
     QString m_currentDocument;
     QString m_currentSha256;
+    QByteArray m_baseBytes;
     QFileSystemWatcher *m_localWatcher = nullptr;
     bool m_diskChanged = false;
     QString m_pendingOpenOperation;
@@ -165,6 +166,7 @@ private:
     QString m_pendingSaveProject;
     QString m_pendingSaveDocument;
     QString m_pendingSaveDigest;
+    QByteArray m_pendingSaveBytes;
     QString m_userPluginDirectory;
 
     bool m_policyReadOnly = true;

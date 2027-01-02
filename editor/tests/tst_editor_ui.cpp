@@ -32,6 +32,7 @@
 #include <QSettings>
 #include <QScrollBar>
 #include <QSharedPointer>
+#include <QSignalBlocker>
 #include <QSignalSpy>
 #include <QSplitter>
 #include <QStackedWidget>
@@ -174,6 +175,7 @@ private slots:
     void visualUndoByteLimit();
     void localProjectRefreshPreservesDocumentAndSelection();
     void remoteSavesRemainSerialized();
+    void mismatchedSaveDigestKeepsBase();
     void failedRemoteSaveAllowsRetry();
     void expiredSessionPreservesEdits_data();
     void expiredSessionPreservesEdits();
@@ -657,6 +659,26 @@ void EditorUiTests::localProjectRefreshPreservesDocumentAndSelection()
     QCOMPARE(window.m_documents->topLevelItem(1)->childCount(), 1);
 }
 
+void EditorUiTests::mismatchedSaveDigestKeepsBase()
+{
+    MainWindow window(nullptr, false);
+    const QSignalBlocker signalsBlocked(window.m_api);
+    window.m_remoteMode = true;
+    window.m_currentProject = QStringLiteral("Alpha");
+    const QByteArray base(R"({"v":1})");
+    const auto original = DocumentCodec::sha256(base);
+    window.loadDocument(QStringLiteral("app.json"), base, original);
+    window.m_codeEditor->setPlainText(QStringLiteral(R"({"v":2})"));
+    window.m_pendingSaveProject = window.m_currentProject;
+    window.m_pendingSaveDocument = window.m_currentDocument;
+    window.m_pendingSaveDigest = DocumentCodec::sha256(window.currentEditorBytes());
+    window.handleApiJson(QStringLiteral("save:Alpha:app.json"), {{QStringLiteral("sha256"), QString(64, u'f')}});
+    QVERIFY(window.m_pendingSaveDocument.isEmpty());
+    QCOMPARE(window.m_currentSha256, original);
+    QCOMPARE(window.m_baseBytes, base);
+    QVERIFY(window.m_dirty);
+}
+
 void EditorUiTests::remoteSavesRemainSerialized()
 {
     WorkspaceServer server;
@@ -691,6 +713,7 @@ void EditorUiTests::remoteSavesRemainSerialized()
     QVERIFY(waitUntil([&] { return window.m_pendingSaveProject.isEmpty(); }));
     QCOMPARE(puts, 1);
     QCOMPARE(window.m_currentSha256, QStringLiteral("beta-original"));
+    QCOMPARE(window.m_baseBytes, QByteArray(R"({"name":"Beta"})"));
     QVERIFY(window.m_dirty);
     QVERIFY(window.m_saveAction->isEnabled());
     window.saveDocument();
@@ -698,6 +721,8 @@ void EditorUiTests::remoteSavesRemainSerialized()
     QVERIFY(waitUntil([&] { return window.m_pendingSaveProject.isEmpty(); }));
     QCOMPARE(puts, 2);
     QCOMPARE(window.m_currentSha256, DocumentCodec::sha256(QByteArray(R"({"name":"Beta"})")));
+    QCOMPARE(window.m_baseBytes, QByteArray(R"({"name":"Beta"})"));
+    QVERIFY(window.m_pendingSaveBytes.isEmpty());
     QVERIFY(window.m_dirty);
 }
 
@@ -857,6 +882,7 @@ void EditorUiTests::remoteSaveRevisionCheckBlocksNewWrites()
     QVERIFY(server.requests.first().startsWith("GET "));
     QCOMPARE(reviewed, status == 409);
     QCOMPARE(window.m_currentSha256, revision);
+    QCOMPARE(window.m_baseBytes, submitted);
     QVERIFY(window.m_dirty);
     QVERIFY(window.m_codeEditor->toPlainText().contains(QStringLiteral("newer unsaved edit")));
     QVERIFY(window.m_saveAction->isEnabled());
