@@ -166,6 +166,7 @@ private slots:
     void disconnectRevokesSession();
     void localSaveChecksRevision();
     void localConflictReload();
+    void localFileChangeNotice();
     void invalidLocalInputPreservesDocument();
     void duplicateMembersKeepOriginalCode();
     void repeatedVisualModePreservesEdits();
@@ -331,6 +332,44 @@ void EditorUiTests::disconnectRevokesSession()
     QCOMPARE(requestHeader(server.requests.first(), QByteArray("Authorization")), QByteArray("Bearer ") + TestSession);
     QVERIFY(!window.m_api->isConfigured());
     QVERIFY(window.m_disconnectButton->isHidden());
+}
+
+void EditorUiTests::localFileChangeNotice()
+{
+    QTemporaryDir project;
+    QVERIFY(project.isValid());
+    const QString name = QStringLiteral("app.json");
+    const auto path = project.filePath(name);
+    const QByteArray original(R"({"v":1})");
+    const QString draft = QStringLiteral(R"({"v":2})");
+    QVERIFY(DocumentCodec::saveAtomically(path, original, nullptr));
+    MainWindow window(nullptr, false);
+    window.m_currentProjectPath = project.path();
+    window.openLocalDocument(name);
+    window.m_codeEditor->setPlainText(draft);
+    const auto notice = [&] { return window.m_breadcrumb->text().contains(QStringLiteral("disk")); };
+    QVERIFY(!notice());
+    QVERIFY(DocumentCodec::saveAtomically(path, R"({"v":3})", nullptr));
+    QVERIFY(waitUntil(notice));
+    QCOMPARE(window.m_currentSha256, DocumentCodec::sha256(original));
+    QCOMPARE(window.m_codeEditor->toPlainText(), draft);
+    QVERIFY(window.m_dirty);
+    window.m_codeEditor->insertPlainText(QStringLiteral(" "));
+    QVERIFY(notice());
+
+    window.openLocalDocument(name);
+    QVERIFY(!notice());
+    window.m_codeEditor->setPlainText(draft);
+    window.saveDocument();
+    QTest::qWait(100);
+    QVERIFY(!notice());
+    QVERIFY(!window.m_dirty);
+    QVERIFY(QFile::remove(path));
+    QVERIFY(waitUntil(notice));
+    QVERIFY(!window.m_dirty);
+    QCOMPARE(window.m_codeEditor->toPlainText(), draft);
+    window.showWelcome();
+    QVERIFY(!notice());
 }
 
 void EditorUiTests::localConflictReload()

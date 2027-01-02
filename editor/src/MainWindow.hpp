@@ -10,6 +10,7 @@
 
 class QAction;
 class CodeEditor;
+class QFileSystemWatcher;
 class QLabel;
 class QListWidget;
 class NodeGraphEditor;
@@ -93,6 +94,8 @@ private:
     void showSaveConflict(const QJsonObject &serverDocument);
     void animateWorkspace(QWidget *widget);
     void showWelcome();
+    void watchLocalDocument();
+    void updateBreadcrumb();
     void updatePolicyPanel();
     void arrangeTeamDock();
     void applySidebarState();
@@ -139,6 +142,8 @@ private:
     QString m_currentProjectPath;
     QString m_currentDocument;
     QString m_currentSha256;
+    QFileSystemWatcher *m_localWatcher = nullptr;
+    bool m_diskChanged = false;
     QString m_pendingOpenOperation;
     quint64 m_editGeneration = 0;
     quint64 m_pendingOpenGeneration = 0;

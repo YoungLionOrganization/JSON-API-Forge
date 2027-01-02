@@ -25,6 +25,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QFontDatabase>
 #include <QFormLayout>
 #include <QGraphicsOpacityEffect>
@@ -883,6 +884,29 @@ void MainWindow::openLocalDocument(const QString &relative)
     loadDocument(relative, bytes, DocumentCodec::sha256(bytes));
 }
 
+void MainWindow::watchLocalDocument()
+{
+    // Replace the watcher after our own atomic saves so queued events cannot mark the new revision stale.
+    delete m_localWatcher;
+    m_localWatcher = nullptr;
+    m_diskChanged = false;
+    if (m_remoteMode || m_currentDocument.isEmpty() || m_currentSha256 == QStringLiteral("new")
+        || !DocumentCodec::isLocalDirectory(m_currentProjectPath)
+        || !DocumentCodec::isSafeDocumentPath(m_currentDocument, true)) { return; }
+    const QFileInfo file(QDir(m_currentProjectPath).filePath(m_currentDocument));
+    if (!DocumentCodec::isLocalDirectory(file.absolutePath()) || file.isSymLink() || !file.isFile()) { return; }
+    m_localWatcher = new QFileSystemWatcher(this);
+    connect(m_localWatcher, &QFileSystemWatcher::fileChanged, this, [this] {
+        if (m_diskChanged) { return; }
+        m_diskChanged = true;
+        updateBreadcrumb();
+        showStatusMessage(tr("The file may have changed on disk. Save will check the revision."), 8000);
+    });
+    if (!m_localWatcher->addPath(file.absoluteFilePath())) {
+        showStatusMessage(tr("File notifications unavailable. Save will still check the revision."), 8000);
+    }
+}
+
 void MainWindow::loadDocument(const QString &path, const QByteArray &content, const QString &sha256)
 {
     // History survives mode switches, but never crosses a document/reload boundary.
@@ -891,6 +915,7 @@ void MainWindow::loadDocument(const QString &path, const QByteArray &content, co
     m_pendingOpenOperation.clear();
     m_currentDocument = path;
     m_currentSha256 = sha256;
+    watchLocalDocument();
     m_updatingEditor = true;
     m_codeEditor->setPlainText(QString::fromUtf8(content));
     m_codeEditor->document()->setModified(false);
@@ -1031,6 +1056,7 @@ void MainWindow::saveDocument()
         return;
     }
     m_currentSha256 = DocumentCodec::sha256(bytes);
+    watchLocalDocument();
     setDirty(false);
     if (m_currentDocument.startsWith(QStringLiteral("graphs/"))) {
         populateLocalDocuments(m_currentProjectPath);
@@ -1308,6 +1334,7 @@ void MainWindow::showCodeMode()
 void MainWindow::showWelcome()
 {
     m_currentDocument.clear();
+    watchLocalDocument();
     m_currentSha256.clear();
     m_pendingOpenOperation.clear();
     setDirty(false);
@@ -1881,10 +1908,18 @@ void MainWindow::setDirty(bool dirty)
     setWindowModified(dirty);
     const auto title = QStringLiteral("JSON API Forge Editor v0.5.2[*]");
     setWindowTitle(title);
+    updateBreadcrumb();
+}
+
+void MainWindow::updateBreadcrumb()
+{
     if (!m_currentDocument.isEmpty()) {
         auto text = QStringLiteral("%1  /  %2  ·  %3").arg(currentModeName(m_remoteMode), m_currentProject, m_currentDocument);
-        if (dirty) {
+        if (m_dirty) {
             text += QStringLiteral("  ● unsaved");
+        }
+        if (m_diskChanged) {
+            text += tr("  ·  Check disk revision");
         }
         m_breadcrumb->setText(text);
         m_breadcrumb->setToolTip(text);
