@@ -874,7 +874,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framew
 - Add regression tests and document behavior/configuration where applicable.
 - Keep unrelated changes out of the PR; run component CI.
 
-This is a static-review finding; reproduce and confirm scope before changing behavior. Do not treat the priority as a verified CVSS rating.
+**Verification evidence:** At `ed8b60506e28493b2403dc37b0a8a4c61ceaa95e` on Debian 13 and Python 3.12.14, `python -m pytest -q tests/test_memory_limiter_metrics.py tests/test_v04_factory_http.py tests/test_rate_limit.py tests/test_v04_hardening.py` passed 21 tests. A controlled clock and 100 occupied identity buckets left room for 128 distinct overflow policies. Another 256 policies received 503. Existing budgets still returned 429 when exhausted. Cleanup reclaimed idle, refilled policies without forgiving slower debt. [CI](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53260628708) passed. This checks isolation, not throughput.
 
 ### 12.8 Ensure distributed rate limit behavior through Redis outages
 
@@ -894,7 +894,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framew
 - Add regression tests and document behavior/configuration where applicable.
 - Keep unrelated changes out of the PR; run component CI.
 
-This is a static-review finding; reproduce and confirm scope before changing behavior. Do not treat the priority as a verified CVSS rating.
+**Verification evidence:** At `6147c0a79527a7912dbddfb0670db6454f839b68` on Debian 13 and Python 3.12.14, `python -m pytest -q --cov=framework` passed 531 tests with 19 skipped. The HTTP and WebSocket fixtures covered both failure policies. Against an isolated Redis 8.0.2 Unix socket with redis-py 6.2.0 and 8.2.1, `python -m pytest -q tests/test_external_services.py -k redis` passed five tests per client including a lost EVAL reply with no duplicate charge. In a separate local experiment a 1.6 second server pause led to 503 after about one second. Stopping Redis degraded readiness under either policy. Restarting it restored PING and enforcement on the same limiter. No persistence or failover guarantee. [CI](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53261391675), [CodeQL](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53261391680) and [builds](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53261391652) passed.
 
 ## 13.0 Cache invalidation and shared state
 

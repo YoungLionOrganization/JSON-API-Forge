@@ -22,6 +22,14 @@ Run `npm ci --prefix clients/typescript --ignore-scripts`, then
 `npm run typecheck --prefix clients/typescript` and `npm test --prefix clients/typescript`
 after client changes.
 
+## Remaining release check
+
+For 31.9 (#86), start from `1d6cafa1f462aaf8c24107e378264df79ea5fe4a`.
+The local publication tests reject a wrong source revision or build run
+before writing any draft. Recheck a full set of real component artifacts
+against the trusted workflow and source revision without publishing.
+Keep the release gate open until provenance is verified for every artifact.
+
 ## Handoff
 
 Follow [the evidence rules](AGENTS.md). Record the SHA, fixture, command,

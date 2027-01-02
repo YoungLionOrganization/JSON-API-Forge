@@ -173,8 +173,8 @@ Dependencies: 1→2→4; 5/6/11→7/9; 3 before mutation replay; 10/11/14/15 bef
   - [ ] 12.4 Qualify request memory admission — [Architecture L847–L849](ARCHITECTURE.md#L847-L849)
   - [ ] 12.5 Expose overload semantics — [Architecture L851–L853](ARCHITECTURE.md#L851-L853)
   - [ ] 12.6 Benchmark high-RPS workloads — [Architecture L855–L857](ARCHITECTURE.md#L855-L857)
-  - [ ] 12.7 Separate overflow limiter policy buckets — [#47](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/47) — [Architecture L859–L877](ARCHITECTURE.md#L859-L877)
-  - [ ] 12.8 Ensure distributed rate limit behavior through Redis outages — [#49](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/49) — [Architecture L879–L897](ARCHITECTURE.md#L879-L897)
+  - [x] 12.7 Separate overflow limiter policy buckets — [#47](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/47) — [Architecture L859–L877](ARCHITECTURE.md#L859-L877)
+  - [x] 12.8 Ensure distributed rate limit behavior through Redis outages — [#49](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/49) — [Architecture L879–L897](ARCHITECTURE.md#L879-L897)
 
 ### 13. Cache invalidation and shared state (P0)
 
