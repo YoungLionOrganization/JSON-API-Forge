@@ -13,6 +13,19 @@ to record what passed and what still needs a platform run.
 | 3 | 4.5, 4.7 (#146), 12.7 (#169) | Test session expiry with dirty text and a late network reply. Before adding crash recovery, define how the journal identifies a workspace, avoids credentials and handles a newer disk revision. |
 | 4 | 27.1–27.6, 28.8 (#191) | Record each native build, the pinned server contract and clean install and upgrade results separately. Preserve the user's projects through upgrade and removal. |
 
+## Next checks
+
+For 4.3 and 2.9, use the native save-copy dialog on each platform. Change
+the selected parent after opening the dialog. Verify that cancelling or
+rejecting a destination leaves the file and draft untouched. Include
+`reviewLocalMerge`, `reviewRemoteOverlap` and the two-session
+`liveServerContract` test after changing revision handling.
+
+For 22.2 and 22.7, repeat `nativePluginRecovery` and `nativePluginConsent`.
+Test a plugin that registers a UI contribution before failing. Confirm
+that shutdown removes callbacks before unloading code. Check a failed
+unload and the restart instructions without touching a real user profile.
+
 ## Reproduce and record
 
 With the [Qt build prerequisites](QT-CREATOR-BUILD-GUIDE.md) installed,

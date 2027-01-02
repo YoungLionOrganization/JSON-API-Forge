@@ -128,9 +128,9 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/Editor/edit
 - Add focused Qt regression tests; verify Windows, Linux and macOS behavior where relevant.
 - Preserve backward compatibility or document migration; pass Editor CI with an isolated PR.
 
-Static-review finding: reproduce and validate before changing behavior. Priority is engineering impact, not CVSS.
+**Earlier regression test:** Partial for 2.3, 2.7 and 4.3. Linux x86_64 Qt 6.8.3 offscreen, cb4ff484cac8d34b593f3a5483b8b3cb0a9de4bf plus DocumentCodec and MainWindow. localSaveChecksRevision reproduced an external edit being overwritten. After the change, `ctest --test-dir build --output-on-failure` passed both suites (34 core, 61 UI passed and liveServerContract passed separately against main 9154584). Temporary file tests covered changed, removed, restored and newly occupied paths, preserving dirty edits on conflict. The check is optimistic for non-cooperating writers. Native copy dialog, notifications, merge and other OS lanes remain open.
 
-**Verification evidence:** Partial for 2.3, 2.7 and 4.3. Linux x86_64 Qt 6.8.3 offscreen, cb4ff484cac8d34b593f3a5483b8b3cb0a9de4bf plus DocumentCodec and MainWindow. localSaveChecksRevision reproduced an external edit being overwritten. After the change, `ctest --test-dir build --output-on-failure` passed both suites (34 core, 61 UI passed and liveServerContract passed separately against main 9154584). Temporary file tests covered changed, removed, restored and newly occupied paths, preserving dirty edits on conflict. The check is optimistic for non-cooperating writers. Native copy dialog, notifications, merge and other OS lanes remain open.
+**Verification evidence:** At `13cd2cd3a7836f6f46ce9ae57cc5ecfc1ded523d` on Debian 13 x86_64, Qt 6.8.2 offscreen, `ctest --test-dir ../scratch/qtbuild --output-on-failure` passed both suites. In `editor/tests/tst_editor_ui.cpp`, localSaveChecksRevision, localFileChangeNotice, localConflictReload and reviewLocalMerge exercised MainWindow and DocumentCodec with temporary files. External replacement and removal raised a notice without changing the buffer. An unchanged revision saved. Cancel preserved edits and disk bytes. Applying the reviewed merge required another save. Notifications are advisory and non-cooperating writers can race replacement. Native file chooser interactions remain manual. [Editor CI](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53259321067) and [CodeQL](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53259321155) passed.
 
 ### 2.8 Bound local document loading before allocating buffers
 
@@ -303,6 +303,8 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Keep immutable base bytes/SHA, working buffer and latest observed remote revision; preserve dirty state when save completes for older snapshot.
 
+**Verification evidence:** At `13cd2cd3a7836f6f46ce9ae57cc5ecfc1ded523d` on Debian 13 x86_64, Qt 6.8.2 offscreen, `ctest --test-dir ../scratch/qtbuild --output-on-failure` passed both suites. The UI tests remoteSavesRemainSerialized, mismatchedSaveDigestKeepsBase and remoteSaveRevisionCheckBlocksNewWrites exercised MainWindow with delayed or unrelated replies. The confirmed base matched the submitted bytes, a mismatched digest left the old base intact and later edits remained dirty. [Editor CI](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53259321067) and [CodeQL](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53259321155) passed.
+
 ### 4.2 Serialize save ownership
 
 **Implementation / acceptance:** One save or conflict review at a time across document switches; match project/path/operation ID, ignore stale response.
@@ -361,7 +363,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/Editor/edit
 - Add focused Qt regression tests; verify Windows, Linux and macOS behavior where relevant.
 - Preserve backward compatibility or document migration; pass Editor CI with an isolated PR.
 
-Static-review finding: reproduce and validate before changing behavior. Priority is engineering impact, not CVSS.
+**Verification evidence:** At `13cd2cd3a7836f6f46ce9ae57cc5ecfc1ded523d` on Debian 13 x86_64, Qt 6.8.2 offscreen, `ctest --test-dir ../scratch/qtbuild --output-on-failure` passed both suites. The UI test reviewRemoteOverlap blocked an unresolved draft until manual editing. Running `python editor/tests/run_server_contract.py` with the UI test binary and main `3b85a2fa921d825c1168a9ebbd85be3c83d1e430` exercised two sessions against one ASGI project. The stale PUT got 409. MainWindow kept both independent line edits, exposed Save a copy and made no write until explicit save. A subsequent GET matched both edits. Merge uses one changed range per side with a 256 KiB and 4096-line limit. [Editor CI](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53259321067) and [CodeQL](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53259321155) passed.
 
 ### 4.9 Verify cross-mode undo and redo semantics
 
@@ -1489,7 +1491,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/Editor/edit
 - Add focused Qt regression tests; verify Windows, Linux and macOS behavior where relevant.
 - Preserve backward compatibility or document migration; pass Editor CI with an isolated PR.
 
-Static-review finding: reproduce and validate before changing behavior. Priority is engineering impact, not CVSS.
+**Verification evidence:** At `13cd2cd3a7836f6f46ce9ae57cc5ecfc1ded523d` on Debian 13 x86_64, Qt 6.8.2 offscreen, `ctest --test-dir ../scratch/qtbuild --output-on-failure` passed both suites. In `editor/tests/tst_editor_ui.cpp`, nativePluginConsent used inert unsigned library bytes. MainWindow displayed the unverified publisher claim as plain text, the advisory permission name, ID and digest. Approval stayed disabled until acknowledgement. Cancel left the selection unchanged. This tests the consent UI, not publisher identity. [Editor CI](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53259321067) and [CodeQL](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53259321155) passed.
 
 ### 20.9 Record plugin API v2 header
 
@@ -1645,6 +1647,8 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 
 **Implementation / acceptance:** Discovery/import not execution; show identity/version/publisher/digest/permissions before enable; no automatic enable of upgrade.
 
+**Verification evidence:** At `13cd2cd3a7836f6f46ce9ae57cc5ecfc1ded523d` on Debian 13 x86_64, Qt 6.8.2 offscreen, `ctest --test-dir ../scratch/qtbuild --output-on-failure` passed both suites. The nativePluginConsent test exercised MainWindow and PluginManager. Saving an unchanged approved manifest did not prompt twice. Changing its version or removing the stored approval blocked loading until review. This assumes a trusted local settings and library directory. [Editor CI](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53259321067) and [CodeQL](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53259321155) passed.
+
 ### 22.2 Track initialization phases
 
 **Implementation / acceptance:** Load, identity/ABI verification, initialize and register contributions; failure rollback and actionable status.
@@ -1652,6 +1656,8 @@ Static-review finding: reproduce and validate before changing behavior. Priority
 ### 22.3 Protect startup recovery
 
 **Implementation / acceptance:** Record last attempted plugin and phase without secrets, safe no-plugin startup, preserve project data and explicit re-enable.
+
+**Verification evidence:** At `13cd2cd3a7836f6f46ce9ae57cc5ecfc1ded523d` on Debian 13 x86_64, Qt 6.8.2 offscreen, `ctest --test-dir ../scratch/qtbuild --output-on-failure` passed both suites. In nativePluginRecovery, `editor/tests/failing_plugin.cpp` entered initialize and returned failure. PluginManager preserved the ID and phase. The next MainWindow skipped loading on startup and reload, preserved the original file and left edits dirty. Saving an empty selection cleared recovery. This fixture uses controlled failure, not a process crash. [Editor CI](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53259321067) and [CodeQL](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53259321155) passed.
 
 ### 22.4 Define shutdown ordering
 
@@ -1703,7 +1709,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/Editor/edit
 - Add focused Qt regression tests; verify Windows, Linux and macOS behavior where relevant.
 - Preserve backward compatibility or document migration; pass Editor CI with an isolated PR.
 
-Static-review finding: reproduce and validate before changing behavior. Priority is engineering impact, not CVSS.
+**Verification evidence:** At `13cd2cd3a7836f6f46ce9ae57cc5ecfc1ded523d` on Debian 13 x86_64, Qt 6.8.2 offscreen, `ctest --test-dir ../scratch/qtbuild --output-on-failure` passed both suites. The nativePluginRecovery fixture exercised explicit safe mode and recovery after failed native initialization. A staged `cmake --install` excluded the test module. The installed binary accepted `--no-plugins --screenshot` and produced an offscreen PNG. A crash after completed initialization can require manual safe mode. Clean-machine installers remain separate. [Editor CI](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53259321067) and [CodeQL](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53259321155) passed.
 
 ## 23.0 Forge-backed plugin catalog client
 
