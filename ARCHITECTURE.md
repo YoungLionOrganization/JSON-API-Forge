@@ -190,7 +190,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-libr
 - Cover sync/async parity where applicable and document compatibility implications.
 - Add focused regression tests and pass SDK CI; keep the PR independently reviewable.
 
-Static review: confirm behavior before implementation. Priority is an engineering impact estimate, not CVSS.
+**Verification evidence:** At `e0122e145304500180ad18bd1f9e1ae39d9e377b` on Linux CPython 3.12.14, `python -m pytest -q tests/test_connection_pool.py` passed in a 160-test selection. With `TransportOptions` in `json_api_forge/options.py` and `client.py`, a held loopback request excluded a second request from the only connection. Both clients raised pool timeouts. The sync client reused a connection and async cancellation released its slot. Custom transports manage their own pool. [All 26 SDK jobs passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53182650311).
 
 ### 4.8 Support explicit private CA and mutual TLS configuration
 
@@ -262,7 +262,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 ### 5.1 Separate omitted body from JSON null
 
-**Implementation / acceptance:** Use sentinel or equivalent typed state, preserve explicit null vs absent Content-Length/Content-Type semantics in both clients.
+**Implementation / acceptance:** Use sentinel or equivalent typed state, preserve explicit null vs absent Content-Length/Content-Type semantics in both clients. **Verification evidence:** At `e0122e145304500180ad18bd1f9e1ae39d9e377b` on Linux CPython 3.12.14, `python -m pytest -q tests/test_json_body.py` passed in a 160-test selection. The sync and async HTTPX mock handlers saw no JSON content type and zero body bytes for omitted POST bodies. Explicit None sent four bytes with the JSON media type. Control-plane reads set neither entity header. See `json_api_forge/client.py` and `control_plane.py`. This checks assembled requests before network delivery. [All 26 SDK jobs passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53182650311).
 
 ### 5.2 Validate finite JSON payloads
 
@@ -302,7 +302,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-libr
 - Cover sync/async parity where applicable and document compatibility implications.
 - Add focused regression tests and pass SDK CI; keep the PR independently reviewable.
 
-Static review: confirm behavior before implementation. Priority is an engineering impact estimate, not CVSS.
+**Verification evidence:** At `e0122e145304500180ad18bd1f9e1ae39d9e377b` on Linux CPython 3.12.14, `python -m pytest -q tests/test_json_body.py` passed in a 160-test selection. Both clients in `json_api_forge/client.py` sent distinct HTTPX mock request bodies for omission, null, {}, false and zero. Explicit null with multipart failed before dispatch. Wrappers that previously forwarded None for no body must omit the argument as described in `PYTHON_LIBRARY.md`. [All 26 SDK jobs passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53182650311).
 
 ### 5.8 Enforce outbound request body byte budgets
 
@@ -554,7 +554,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-libr
 - Cover sync/async parity where applicable and document compatibility implications.
 - Add focused regression tests and pass SDK CI; keep the PR independently reviewable.
 
-Static review: confirm behavior before implementation. Priority is an engineering impact estimate, not CVSS.
+**Verification evidence:** At `e0122e145304500180ad18bd1f9e1ae39d9e377b` on Linux CPython 3.12.14, `python -m pytest -q tests/test_mutation_replay.py` passed in a 160-test selection. After simulated commit and response loss, the default writes stopped at one attempt. Explicit transactional RPC retries preserved request ID, key and body and produced one ledger entry. See `json_api_forge/options.py`, `client.py` and the migration rules in `PYTHON_LIBRARY.md`. Mock ledger results cannot establish deployment deduplication. [All 26 SDK jobs passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53182650311).
 
 ### 7.12 Record current retry policy defaults
 
@@ -1326,7 +1326,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-libr
 - Cover sync/async parity where applicable and document compatibility implications.
 - Add focused regression tests and pass SDK CI; keep the PR independently reviewable.
 
-Static review: confirm behavior before implementation. Priority is an engineering impact estimate, not CVSS.
+**Verification evidence:** At `e0122e145304500180ad18bd1f9e1ae39d9e377b` on Linux CPython 3.12.14, `python -m pytest -q tests/test_python_control_plane.py tests/test_*session_races.py tests/test_session_adoption.py` passed in a 160-test selection. An authenticated 401 raised ForgeSessionExpired and cleared only matching credentials in `json_api_forge/control_plane.py`. A 403 and delayed stale responses preserved the session. The ASGI contract test also passed against main aac8b09b70ab9af51640a58fecb62ba171864ad6 and the older pinned server. No external identity provider was used. [All 26 SDK jobs passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53182650311).
 
 ### 16.9 Add sync control-plane thread-safety contract
 
@@ -1952,7 +1952,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-libr
 - Cover sync/async parity where applicable and document compatibility implications.
 - Add focused regression tests and pass SDK CI; keep the PR independently reviewable.
 
-Static review: confirm behavior before implementation. Priority is an engineering impact estimate, not CVSS.
+**Verification evidence:** At `e0122e145304500180ad18bd1f9e1ae39d9e377b` on Linux CPython 3.12.14, `uv build --wheel` followed by isolated wheel installation and `python -I -m pytest -q tests --ignore=tests/test_manifest_security.py --ignore=tests/test_roadmap_refs.py` passed 629 tests each on HTTPX 0.28.0 and 0.29.0 outside the source tree. This included socket cancellation, protocol and cluster tests. The two exclusions require repository files and passed in the source suite. [Both boundary jobs passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53182650311) in `.github/workflows/python-library.yml`. The newest compatible version can change.
 
 ### 26.8 Add installed-wheel public typing and import contract gate
 
