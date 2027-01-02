@@ -186,7 +186,9 @@ class _MessageHistory:
 _DIRECTORY_FDS = os.name == "posix" and {os.open, os.rename, os.unlink, os.stat} <= os.supports_dir_fd
 
 
-def _download_target(target: str | os.PathLike[str]) -> tuple[Path, os.stat_result]:
+def _download_target(target: str | os.PathLike[str], overwrite: bool) -> tuple[Path, os.stat_result]:
+    if type(overwrite) is not bool:
+        raise TypeError("overwrite must be a boolean")
     requested = Path(target)
     if requested.name in {"", ".", ".."}:
         raise ValueError("attachment destination must include a file name")
@@ -202,6 +204,8 @@ def _download_target(target: str | os.PathLike[str]) -> tuple[Path, os.stat_resu
     else:
         if stat.S_ISDIR(current.st_mode):
             raise ValueError("attachment destination cannot be a directory")
+        if not overwrite:
+            raise FileExistsError("attachment destination already exists")
     return destination, identity
 
 
@@ -230,7 +234,7 @@ def _destination_directory(parent: Path, identity: os.stat_result) -> Iterator[i
         os.close(directory)
 
 
-def _atomic_save(target: tuple[Path, os.stat_result], content: bytes) -> Path:
+def _atomic_save(target: tuple[Path, os.stat_result], content: bytes, overwrite: bool) -> Path:
     destination, identity = target
     parent = destination.parent
     committed = False
@@ -249,8 +253,18 @@ def _atomic_save(target: tuple[Path, os.stat_result], content: bytes) -> Path:
                     handle.flush()
                     os.fsync(handle.fileno())
                 _check_parent(parent, identity)
-                os.replace(temporary, base / destination.name, src_dir_fd=directory, dst_dir_fd=directory)
+                final = base / destination.name
+                if overwrite:
+                    os.replace(temporary, final, src_dir_fd=directory, dst_dir_fd=directory)
+                elif os.name == "nt":
+                    # Windows rename refuses an occupied name.
+                    os.rename(temporary, final)
+                else:
+                    # Atomic create-if-absent, even if a writer raced the initial check.
+                    os.link(temporary, final, src_dir_fd=directory, dst_dir_fd=directory)
                 committed = True
+                if not overwrite and os.name != "nt":
+                    os.unlink(temporary, dir_fd=directory)
                 if directory is not None:
                     os.fsync(directory)
             finally:
@@ -756,8 +770,10 @@ class EditorControlPlaneClient(_ControlPlaneBase):
         self,
         attachment_id: str,
         target: str | os.PathLike[str],
+        *,
+        overwrite: bool = True,
     ) -> ForgeResponse[Path]:
-        destination = _download_target(target)
+        destination = _download_target(target, overwrite)
         response = self._request(
             "GET",
             _control_path("attachments", attachment_id),
@@ -766,7 +782,7 @@ class EditorControlPlaneClient(_ControlPlaneBase):
         )
         if not isinstance(response.data, bytes):
             raise ForgeHTTPError(response.status_code, "Attachment response was not binary", response.request_id)
-        return _copy_response(response, _atomic_save(destination, response.data))
+        return _copy_response(response, _atomic_save(destination, response.data, overwrite))
 
     def start_call(self, area_id: str, *, mode: str = "video") -> ForgeResponse[JsonObject]:
         return _object_response(self._request("POST", _control_path("calls"), json_body={"area_id": area_id, "mode": mode}))
@@ -1102,8 +1118,10 @@ class AsyncEditorControlPlaneClient(_ControlPlaneBase):
         self,
         attachment_id: str,
         target: str | os.PathLike[str],
+        *,
+        overwrite: bool = True,
     ) -> ForgeResponse[Path]:
-        destination = await run_io(_download_target, target)
+        destination = await run_io(_download_target, target, overwrite)
         response = await self._request(
             "GET",
             _control_path("attachments", attachment_id),
@@ -1112,7 +1130,7 @@ class AsyncEditorControlPlaneClient(_ControlPlaneBase):
         )
         if not isinstance(response.data, bytes):
             raise ForgeHTTPError(response.status_code, "Attachment response was not binary", response.request_id)
-        return _copy_response(response, await run_io(_atomic_save, destination, response.data))
+        return _copy_response(response, await run_io(_atomic_save, destination, response.data, overwrite))
 
     async def start_call(self, area_id: str, *, mode: str = "video") -> ForgeResponse[JsonObject]:
         return _object_response(await self._request("POST", _control_path("calls"), json_body={"area_id": area_id, "mode": mode}))

@@ -104,3 +104,40 @@ async def test_download_distinguishes_file_and_directory_sync_failure(tmp_path, 
     else:
         assert not getattr(error.value, "committed", False)
         assert target.read_bytes() == b"previous"
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_no_overwrite_preserves_existing_and_newly_created_files(tmp_path, asynchronous):
+    target = tmp_path / "report"
+    target.write_bytes(b"old")
+
+    def no_io(request):
+        pytest.fail("existing destination should be detected before the download")
+
+    for invalid in (None, 1, "false"):
+        with pytest.raises(TypeError, match="overwrite"):
+            await download(asynchronous, target, no_io, overwrite=invalid)
+    with pytest.raises(ValueError, match="directory"):
+        await download(asynchronous, tmp_path, no_io, overwrite=True)
+    with pytest.raises(FileExistsError):
+        await download(asynchronous, target, no_io, overwrite=False)
+    assert target.read_bytes() == b"old"
+
+    def respond(request):
+        return httpx.Response(200, content=b"download")
+
+    await download(asynchronous, target, respond, overwrite=True)
+    assert target.read_bytes() == b"download"
+    target.unlink()
+
+    def create_during_request(request):
+        target.write_bytes(b"concurrent")
+        return respond(request)
+
+    with pytest.raises(FileExistsError):
+        await download(asynchronous, target, create_during_request, overwrite=False)
+    assert target.read_bytes() == b"concurrent"
+    target.unlink()
+    result = await download(asynchronous, target, respond, overwrite=False)
+    assert result.data.read_bytes() == b"download"
+    assert list(tmp_path.iterdir()) == [target]
