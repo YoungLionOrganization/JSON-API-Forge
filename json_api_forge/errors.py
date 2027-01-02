@@ -26,6 +26,10 @@ class ForgeError(RuntimeError):
     """Base exception raised by the JSON API Forge client."""
 
 
+class ForgeIntegrityError(ForgeError):
+    """A streamed response failed a declared length or expected digest check."""
+
+
 class ForgeAttachmentDurabilityError(ForgeError, OSError):
     """The destination is visible but the filesystem did not confirm durability."""
 

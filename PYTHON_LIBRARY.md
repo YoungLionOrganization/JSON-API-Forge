@@ -90,6 +90,27 @@ after rotating files. TLS options reject plain HTTP and custom transports.
 Use separate clients for different trust domains. A client certificate
 authenticates the TLS connection and grants no Forge permissions by itself.
 
+## Streaming a GET response
+
+Use `stream_bytes` with a relative path for a single GET. It returns response
+metadata and a byte iterator inside a context manager. Supply a SHA-256
+hex digest from a trusted source when available. This method enforces the
+client's response ceiling and accepts an optional `max_response_bytes`.
+
+```python
+with client.stream_bytes("exports/current", expected_sha256=trusted_digest) as response:
+    for chunk in response.data:
+        staging_file.write(chunk)
+```
+
+With `AsyncForgeClient`, use `async with` and `async for`. Consume all chunks
+before publishing staged output. At the end of iteration, a length or
+digest mismatch raises `ForgeIntegrityError`. Early exit and cancellation
+release the response without verifying unread bytes. Discard partial output.
+The stream rejects redirects and non-identity encodings and never retries.
+A configured total timeout includes time spent by the consumer between reads.
+HTTP errors expose status and request ID without collecting the error body.
+
 ## Response limits
 
 Both application clients accept integer byte counts from 1 KiB through

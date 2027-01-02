@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import ipaddress
 import json
 import math
@@ -9,8 +10,8 @@ import ssl
 import time
 import unicodedata
 import uuid
-from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Generator, Iterator, Mapping, Sequence
+from contextlib import AsyncExitStack, ExitStack, aclosing, asynccontextmanager, closing, contextmanager
 from copy import deepcopy
 from typing import Any, Literal
 from urllib.parse import quote, unquote, urlsplit
@@ -23,6 +24,7 @@ from .errors import (
     ForgeDeadlineExceeded,
     ForgeDuplicateJSONMemberError,
     ForgeHTTPError,
+    ForgeIntegrityError,
     ForgeResponseTooLarge,
     ForgeTransportError,
     safe_error_text,
@@ -380,6 +382,74 @@ async def _bounded_content_async(response: httpx.Response, max_response_bytes: i
     return bytes(chunks)
 
 
+class _Download:
+    """A single pass over an identity-encoded response, without retaining previous chunks."""
+
+    def __init__(self, limit: int, expected_sha256: str | None, deadline: Deadline):
+        if expected_sha256 is not None and (not isinstance(expected_sha256, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", expected_sha256)):
+            raise ValueError("expected_sha256 must contain 64 hexadecimal characters")
+        self.limit = limit
+        self.expected = expected_sha256.lower() if expected_sha256 else None
+        self.digest = hashlib.sha256() if self.expected else None
+        self.deadline = deadline
+        self.size = 0
+        self.length: int | None = None
+
+    def check(self, response: httpx.Response) -> None:
+        self.deadline.remaining()
+        _require_identity_encoding(response)
+        if not response.is_success:
+            raise ForgeHTTPError(
+                response.status_code, response.reason_phrase, response.headers.get("X-Request-ID"), response.headers.get("Retry-After")
+            )
+        length = response.headers.get("Content-Length")
+        if length is not None:
+            if not re.fullmatch(r"[0-9]{1,20}", length):
+                raise ForgeIntegrityError("Invalid response length")
+            self.length = int(length)
+            if self.length > self.limit:
+                raise ForgeResponseTooLarge(f"Response exceeds max_response_bytes={self.limit}")
+
+    def accept(self, chunk: bytes) -> bytes:
+        self.deadline.remaining()
+        self.size += len(chunk)
+        if self.size > self.limit:
+            raise ForgeResponseTooLarge(f"Response exceeds max_response_bytes={self.limit}")
+        if self.digest is not None:
+            self.digest.update(chunk)
+        return chunk
+
+    def finish(self) -> None:
+        self.deadline.remaining()
+        if self.length is not None and self.length != self.size:
+            raise ForgeIntegrityError("Response length mismatch")
+        if self.digest is not None and self.digest.hexdigest() != self.expected:
+            raise ForgeIntegrityError("Response SHA-256 mismatch")
+
+    def chunks(self, response: httpx.Response) -> Generator[bytes, None, None]:
+        try:
+            for chunk in response.iter_bytes():
+                yield self.accept(chunk)
+        except (httpx.HTTPError, ssl.SSLError) as exc:
+            raise ForgeTransportError(safe_error_text(exc)) from exc
+        self.finish()
+
+    async def async_chunks(self, response: httpx.Response) -> AsyncGenerator[bytes, None]:
+        iterator = response.aiter_bytes()
+        while True:
+            try:
+                remaining = self.deadline.remaining()
+                chunk = await anext(iterator) if remaining is None else await asyncio.wait_for(anext(iterator), remaining)
+            except StopAsyncIteration:
+                break
+            except asyncio.TimeoutError as exc:
+                raise ForgeDeadlineExceeded("Request deadline expired") from exc
+            except (httpx.HTTPError, ssl.SSLError) as exc:
+                raise ForgeTransportError(safe_error_text(exc)) from exc
+            yield self.accept(chunk)
+        self.finish()
+
+
 class _AsyncFileStream(httpx.AsyncByteStream):
     """Keep httpx multipart's synchronous file reads off the event loop."""
 
@@ -500,6 +570,49 @@ class ForgeClient:
             transport=transport,
             limits=limits,
         )
+
+    @contextmanager
+    def stream_bytes(
+        self,
+        path: str,
+        *,
+        params: Mapping[str, Any] | None = None,
+        headers: Mapping[str, str] | None = None,
+        request_id: str | None = None,
+        max_response_bytes: int | None = None,
+        expected_sha256: str | None = None,
+    ) -> Iterator[ForgeResponse[Iterator[bytes]]]:
+        """Stream one GET. Consume the iterator to EOF to verify length and optional SHA-256."""
+        limit = _validate_response_budget(
+            self.max_response_bytes if max_response_bytes is None else max_response_bytes, self._max_response_bytes_ceiling
+        )
+        deadline = Deadline(self.retry_policy.total_timeout if self.retry_policy else None)
+        download = _Download(limit, expected_sha256, deadline)
+        path = _relative_path(path)
+        fields = _headers(self.api_key, request_id, None, headers, bearer_token=self.bearer_token)
+        remaining = deadline.remaining()
+        timeout = self._timeout if remaining is None else min(self._timeout, remaining)
+        self._client.cookies.clear()
+        try:
+            with ExitStack() as stack:
+                try:
+                    response = stack.enter_context(
+                        self._client.stream(
+                            "GET", path, params=params, headers=fields, timeout=_attempt_timeout(timeout, self._pool_timeout)
+                        )
+                    )
+                except (httpx.HTTPError, ssl.SSLError) as exc:
+                    raise ForgeTransportError(safe_error_text(exc)) from exc
+                download.check(response)
+                with closing(download.chunks(response)) as chunks:
+                    yield ForgeResponse(
+                        chunks,
+                        response.status_code,
+                        response.headers.get("X-Request-ID"),
+                        cache_status=response.headers.get("X-Forge-Cache"),
+                    )
+        finally:
+            self._client.cookies.clear()
 
     def request(
         self,
@@ -771,6 +884,52 @@ class AsyncForgeClient:
             transport=transport,
             limits=limits,
         )
+
+    @asynccontextmanager
+    async def stream_bytes(
+        self,
+        path: str,
+        *,
+        params: Mapping[str, Any] | None = None,
+        headers: Mapping[str, str] | None = None,
+        request_id: str | None = None,
+        max_response_bytes: int | None = None,
+        expected_sha256: str | None = None,
+    ) -> AsyncIterator[ForgeResponse[AsyncIterator[bytes]]]:
+        """Stream one GET. Consume the iterator to EOF to verify length and optional SHA-256."""
+        limit = _validate_response_budget(
+            self.max_response_bytes if max_response_bytes is None else max_response_bytes, self._max_response_bytes_ceiling
+        )
+        deadline = Deadline(self.retry_policy.total_timeout if self.retry_policy else None)
+        download = _Download(limit, expected_sha256, deadline)
+        path = _relative_path(path)
+        fields = _headers(self.api_key, request_id, None, headers, bearer_token=self.bearer_token)
+        remaining = deadline.remaining()
+        timeout = self._timeout if remaining is None else min(self._timeout, remaining)
+        self._client.cookies.clear()
+        try:
+            async with AsyncExitStack() as stack:
+                try:
+                    opening = stack.enter_async_context(
+                        _stream_async(
+                            self._client, "GET", path, params=params, headers=fields, timeout=_attempt_timeout(timeout, self._pool_timeout)
+                        )
+                    )
+                    response = await opening if remaining is None else await asyncio.wait_for(opening, remaining)
+                except asyncio.TimeoutError as exc:
+                    raise ForgeDeadlineExceeded("Request deadline expired") from exc
+                except (httpx.HTTPError, ssl.SSLError) as exc:
+                    raise ForgeTransportError(safe_error_text(exc)) from exc
+                download.check(response)
+                async with aclosing(download.async_chunks(response)) as chunks:
+                    yield ForgeResponse(
+                        chunks,
+                        response.status_code,
+                        response.headers.get("X-Request-ID"),
+                        cache_status=response.headers.get("X-Forge-Cache"),
+                    )
+        finally:
+            self._client.cookies.clear()
 
     async def request(
         self,
