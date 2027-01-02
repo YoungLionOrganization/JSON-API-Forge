@@ -21,8 +21,9 @@ temporary files and returned outcome. Keep the existing no-overwrite,
 parent identity and durability tests in the same run.
 
 Run `python -m pytest -q tests/test_download_destination.py tests/test_async_attachment_io.py tests/test_response_budget.py`.
-The current download path buffers the bounded response. Passing the
-filesystem tests alone does not establish a streaming memory bound.
+Include `tests/test_streaming_get.py` for the incremental memory check.
+Repeat with a real download server and record process memory separately
+from the synthetic transport's Python allocation measurement.
 
 ## Checks and handoff
 

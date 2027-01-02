@@ -159,3 +159,100 @@ async def test_declared_length_and_sha256_validation(asynchronous):
         with pytest.raises(ValueError, match="expected_sha256"):
             async with stream(asynchronous, Source(), expected_sha256=value):
                 pytest.fail("invalid checksum was accepted")
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_attachment_digest_checked_before_publication(tmp_path, asynchronous):
+    target = tmp_path / "item"
+    target.write_bytes(b"previous")
+    sources = []
+
+    def handler(request):
+        assert request.url.path == "/__forge/editor/v1/attachments/item"
+        assert request.headers["Authorization"] == "Bearer " + token
+        sources.append(Source(2))
+        return httpx.Response(200, stream=sources[-1])
+
+    async def exercise(client):
+        client.set_session_token(token)
+        with pytest.raises(sdk.ForgeIntegrityError):
+            response = client.download_attachment("item", target, expected_sha256="0" * 64)
+            if asynchronous:
+                await response
+        assert target.read_bytes() == b"previous" and list(tmp_path.iterdir()) == [target]
+        digest = hashlib.sha256(b"x" * (2 * CHUNK)).hexdigest()
+        response = client.download_attachment("item", target, expected_sha256=digest)
+        if asynchronous:
+            response = await response
+        assert response.data.read_bytes() == b"x" * (2 * CHUNK)
+        assert all(source.closed == 1 for source in sources)
+
+    token = "jfe_session_" + "A" * 48
+    transport = httpx.MockTransport(handler)
+    if asynchronous:
+        async with sdk.AsyncEditorControlPlaneClient("https://forge.test", transport=transport) as client:
+            await exercise(client)
+    else:
+        with sdk.EditorControlPlaneClient("https://forge.test", transport=transport) as client:
+            await exercise(client)
+
+
+async def test_cancelled_attachment_read_removes_private_staging_file(tmp_path):
+    target = tmp_path / "item"
+    target.write_bytes(b"previous")
+    started = asyncio.Event()
+
+    class Stalled(Source):
+        async def __aiter__(self):
+            yield b"chunk"
+            started.set()
+            await asyncio.Future()
+
+    source = Stalled()
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, stream=source))
+    async with sdk.AsyncEditorControlPlaneClient("https://forge.test", transport=transport) as client:
+        client.set_session_token("jfe_session_" + "A" * 48)
+        task = asyncio.create_task(client.download_attachment("item", target))
+        try:
+            await asyncio.wait_for(started.wait(), 2)
+            assert len(list(tmp_path.iterdir())) == 2
+        finally:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+    assert source.closed == 1
+    assert list(tmp_path.iterdir()) == [target]
+    assert target.read_bytes() == b"previous"
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("status,rotate", [(401, False), (401, True), (403, False), (206, False)])
+async def test_attachment_stream_refuses_partial_or_denied_response(asynchronous, status, rotate):
+    source = Source(1)
+
+    def handler(request):
+        if rotate:
+            client.set_session_token("jfe_session_" + "B" * 48)
+        return httpx.Response(status, stream=source)
+
+    async def check():
+        client.set_session_token("jfe_session_" + "A" * 48)
+        with pytest.raises(sdk.ForgeHTTPError) as error:
+            if asynchronous:
+                async with client.stream_attachment("file"):
+                    pytest.fail("unexpected response")
+            else:
+                with client.stream_attachment("file"):
+                    pytest.fail("unexpected response")
+        assert error.value.status_code == status
+        assert isinstance(error.value, sdk.ForgeSessionExpired) == (status == 401)
+        assert client.has_session == (rotate or status != 401)
+        assert source.reads == 0 and source.closed == 1
+
+    transport = httpx.MockTransport(handler)
+    if asynchronous:
+        async with sdk.AsyncEditorControlPlaneClient("https://forge.test", transport=transport) as client:
+            await check()
+    else:
+        with sdk.EditorControlPlaneClient("https://forge.test", transport=transport) as client:
+            await check()

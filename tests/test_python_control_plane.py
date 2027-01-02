@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import nullcontext
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -327,7 +328,7 @@ def test_control_plane_rejects_invalid_payloads_and_response_shapes(tmp_path: Pa
     with pytest.raises(ForgeHTTPError, match="non-object"):
         client.setup_status()
     client.set_session_token(SESSION)
-    client._request = lambda *_args, **_kwargs: ForgeResponse(data={}, status_code=200, request_id=None)  # type: ignore[method-assign]
+    client.stream_attachment = lambda *_args, **_kwargs: nullcontext(ForgeResponse(data=iter([{}]), status_code=200, request_id=None))  # type: ignore[method-assign]
     with pytest.raises(ForgeHTTPError, match="not binary"):
         client.download_attachment("attachment-1", tmp_path / "target.txt")
     with pytest.raises(ValueError, match="unavailable"):

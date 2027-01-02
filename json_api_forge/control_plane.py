@@ -6,7 +6,7 @@ import secrets
 import stat
 import tempfile
 from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import AsyncExitStack, ExitStack, asynccontextmanager, contextmanager
 from datetime import datetime
 from pathlib import Path
 from threading import RLock
@@ -234,7 +234,19 @@ def _destination_directory(parent: Path, identity: os.stat_result) -> Iterator[i
         os.close(directory)
 
 
-def _atomic_save(target: tuple[Path, os.stat_result], content: bytes, overwrite: bool) -> Path:
+def _atomic_save(temporary: Path, final: Path, directory: int | None, overwrite: bool) -> None:
+    if overwrite:
+        os.replace(temporary, final, src_dir_fd=directory, dst_dir_fd=directory)
+    elif os.name == "nt":
+        # Windows rename refuses an occupied name.
+        os.rename(temporary, final)
+    else:
+        # Atomic create-if-absent, even if a writer raced the initial check.
+        os.link(temporary, final, src_dir_fd=directory, dst_dir_fd=directory)
+
+
+@contextmanager
+def _stage_download(target: tuple[Path, os.stat_result], overwrite: bool) -> Iterator[BinaryIO]:
     destination, identity = target
     parent = destination.parent
     committed = False
@@ -249,19 +261,12 @@ def _atomic_save(target: tuple[Path, os.stat_result], content: bytes, overwrite:
                 with os.fdopen(descriptor, "wb") as handle:
                     if directory is None:
                         _check_parent(parent, identity)
-                    handle.write(content)
+                    yield handle
                     handle.flush()
                     os.fsync(handle.fileno())
                 _check_parent(parent, identity)
                 final = base / destination.name
-                if overwrite:
-                    os.replace(temporary, final, src_dir_fd=directory, dst_dir_fd=directory)
-                elif os.name == "nt":
-                    # Windows rename refuses an occupied name.
-                    os.rename(temporary, final)
-                else:
-                    # Atomic create-if-absent, even if a writer raced the initial check.
-                    os.link(temporary, final, src_dir_fd=directory, dst_dir_fd=directory)
+                _atomic_save(temporary, final, directory, overwrite)
                 committed = True
                 if not overwrite and os.name != "nt":
                     os.unlink(temporary, dir_fd=directory)
@@ -279,7 +284,19 @@ def _atomic_save(target: tuple[Path, os.stat_result], content: bytes, overwrite:
         if committed:
             raise ForgeAttachmentDurabilityError(destination) from exc
         raise
-    return destination
+
+
+@asynccontextmanager
+async def _stage_download_async(target: tuple[Path, os.stat_result], overwrite: bool) -> AsyncIterator[BinaryIO]:
+    stage = _stage_download(target, overwrite)
+    try:
+        yield await run_io(stage.__enter__)
+    except BaseException as exc:
+        # Tell the staging context to discard partial output, including on cancellation.
+        await run_io(stage.__exit__, type(exc), exc, exc.__traceback__)
+        raise
+    else:
+        await run_io(stage.__exit__, None, None, None)
 
 
 @contextmanager
@@ -431,6 +448,21 @@ class _ControlPlaneBase:
                     raise ValueError("control-plane headers cannot contain control characters")
                 values[name] = value
             return values
+
+    @contextmanager
+    def _download_headers(self) -> Iterator[dict[str, str]]:
+        with self._session_lock:
+            revision = self._session_revision
+            headers = self._headers(authenticated=True)
+        try:
+            yield headers
+        except ForgeHTTPError as exc:
+            if exc.status_code == 401:
+                with self._session_lock:
+                    if revision == self._session_revision:
+                        self.clear_session()
+                raise ForgeSessionExpired(exc.status_code, exc.detail, exc.request_id, exc.retry_after) from exc
+            raise
 
     def _begin_authentication(self) -> int:
         with self._session_lock:
@@ -766,23 +798,38 @@ class EditorControlPlaneClient(_ControlPlaneBase):
             )
         return _object_response(response)
 
+    @contextmanager
+    def stream_attachment(self, attachment_id: str, *, expected_sha256: str | None = None) -> Iterator[ForgeResponse[Iterator[bytes]]]:
+        with ExitStack() as stack:
+            with self._download_headers() as headers:
+                response = stack.enter_context(
+                    self._transport.stream_bytes(
+                        _control_path("attachments", attachment_id),
+                        headers=headers,
+                        max_response_bytes=self.max_attachment_bytes,
+                        expected_sha256=expected_sha256,
+                    )
+                )
+                if response.status_code != 200:
+                    raise ForgeHTTPError(response.status_code, "Expected a complete attachment", response.request_id)
+            yield response
+
     def download_attachment(
         self,
         attachment_id: str,
         target: str | os.PathLike[str],
         *,
         overwrite: bool = True,
+        expected_sha256: str | None = None,
     ) -> ForgeResponse[Path]:
         destination = _download_target(target, overwrite)
-        response = self._request(
-            "GET",
-            _control_path("attachments", attachment_id),
-            expect_json=False,
-            max_response_bytes=self.max_attachment_bytes,
-        )
-        if not isinstance(response.data, bytes):
-            raise ForgeHTTPError(response.status_code, "Attachment response was not binary", response.request_id)
-        return _copy_response(response, _atomic_save(destination, response.data, overwrite))
+        with self.stream_attachment(attachment_id, expected_sha256=expected_sha256) as response:
+            with _stage_download(destination, overwrite) as handle:
+                for chunk in response.data:
+                    if not isinstance(chunk, bytes):
+                        raise ForgeHTTPError(response.status_code, "Attachment response was not binary", response.request_id)
+                    handle.write(chunk)
+        return _copy_response(response, destination[0])
 
     def start_call(self, area_id: str, *, mode: str = "video") -> ForgeResponse[JsonObject]:
         return _object_response(self._request("POST", _control_path("calls"), json_body={"area_id": area_id, "mode": mode}))
@@ -1114,23 +1161,40 @@ class AsyncEditorControlPlaneClient(_ControlPlaneBase):
             )
         return _object_response(response)
 
+    @asynccontextmanager
+    async def stream_attachment(
+        self, attachment_id: str, *, expected_sha256: str | None = None
+    ) -> AsyncIterator[ForgeResponse[AsyncIterator[bytes]]]:
+        async with AsyncExitStack() as stack:
+            with self._download_headers() as headers:
+                response = await stack.enter_async_context(
+                    self._transport.stream_bytes(
+                        _control_path("attachments", attachment_id),
+                        headers=headers,
+                        max_response_bytes=self.max_attachment_bytes,
+                        expected_sha256=expected_sha256,
+                    )
+                )
+                if response.status_code != 200:
+                    raise ForgeHTTPError(response.status_code, "Expected a complete attachment", response.request_id)
+            yield response
+
     async def download_attachment(
         self,
         attachment_id: str,
         target: str | os.PathLike[str],
         *,
         overwrite: bool = True,
+        expected_sha256: str | None = None,
     ) -> ForgeResponse[Path]:
         destination = await run_io(_download_target, target, overwrite)
-        response = await self._request(
-            "GET",
-            _control_path("attachments", attachment_id),
-            expect_json=False,
-            max_response_bytes=self.max_attachment_bytes,
-        )
-        if not isinstance(response.data, bytes):
-            raise ForgeHTTPError(response.status_code, "Attachment response was not binary", response.request_id)
-        return _copy_response(response, await run_io(_atomic_save, destination, response.data, overwrite))
+        async with self.stream_attachment(attachment_id, expected_sha256=expected_sha256) as response:
+            async with _stage_download_async(destination, overwrite) as handle:
+                async for chunk in response.data:
+                    if not isinstance(chunk, bytes):
+                        raise ForgeHTTPError(response.status_code, "Attachment response was not binary", response.request_id)
+                    await run_io(handle.write, chunk)
+        return _copy_response(response, destination[0])
 
     async def start_call(self, area_id: str, *, mode: str = "video") -> ForgeResponse[JsonObject]:
         return _object_response(await self._request("POST", _control_path("calls"), json_body={"area_id": area_id, "mode": mode}))
