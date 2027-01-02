@@ -2,11 +2,20 @@
 
 #include <QDialog>
 #include <QStringList>
+#include <QUrl>
 
 class QCheckBox;
 class QDoubleSpinBox;
 class QListWidget;
 class QSpinBox;
+
+// Only public connection metadata belongs in user preferences.
+struct ConnectionProfile final {
+    QUrl server;
+    QString username;
+
+    [[nodiscard]] static bool validUsername(const QString &name);
+};
 
 struct EditorPreferences final {
     int requestTimeoutMs = 60'000;
@@ -21,6 +30,9 @@ struct EditorPreferences final {
     bool rightDragPan = true;
     double graphZoomSensitivity = 1.0;
     QStringList serverHistory;
+    ConnectionProfile lastConnection;
+
+    void rememberConnection(const ConnectionProfile &profile);
 
     [[nodiscard]] static EditorPreferences load();
     void save() const;
@@ -46,5 +58,6 @@ private:
     QCheckBox *m_restoreLayout = nullptr;
     QCheckBox *m_rightDragPan = nullptr;
     QDoubleSpinBox *m_zoomSensitivity = nullptr;
+    ConnectionProfile m_lastConnection;
     QListWidget *m_serverHistory = nullptr;
 };

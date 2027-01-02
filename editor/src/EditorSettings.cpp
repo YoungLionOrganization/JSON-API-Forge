@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "ApiClient.hpp"
 #include "UiSizing.hpp"
 
 #include <QCheckBox>
@@ -12,6 +13,7 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QSpinBox>
 #include <QTabWidget>
@@ -34,6 +36,20 @@ QSpinBox *timeoutBox(int value, QWidget *parent)
 }
 } // namespace
 
+bool ConnectionProfile::validUsername(const QString &name)
+{
+    static const QRegularExpression pattern(
+        QStringLiteral(R"(\A[A-Za-z0-9][A-Za-z0-9._-]{1,30}[A-Za-z0-9]\z)"));
+    return pattern.match(name).hasMatch();
+}
+
+void EditorPreferences::rememberConnection(const ConnectionProfile &profile)
+{
+    lastConnection = profile;
+    serverHistory.prepend(profile.server.toString());
+    clamp();
+}
+
 void EditorPreferences::clamp()
 {
     requestTimeoutMs = qBound(MinimumTimeoutMs, requestTimeoutMs, MaximumTimeoutMs);
@@ -46,10 +62,9 @@ void EditorPreferences::clamp()
     graphZoomSensitivity = std::isfinite(graphZoomSensitivity) ? qBound(0.25, graphZoomSensitivity, 3.0) : 1.0;
     QStringList sanitizedHistory;
     for (const auto &entry : std::as_const(serverHistory)) {
-        const QUrl url(entry);
-        if (entry.size() > 2048 || !url.isValid() || url.host().isEmpty()
-            || !url.userInfo().isEmpty() || url.hasQuery() || url.hasFragment()
-            || (url.scheme() != QStringLiteral("https") && url.scheme() != QStringLiteral("http"))) {
+        QUrl url;
+        // Loopback HTTP may appear in history. Each use needs fresh consent.
+        if (entry.size() > 2048 || !ApiClient::normalizeServerUrl(QUrl(entry), true, &url, nullptr)) {
             continue;
         }
         const auto normalized = url.toString();
@@ -61,6 +76,16 @@ void EditorPreferences::clamp()
         }
     }
     serverHistory = sanitizedHistory;
+    QUrl server;
+    if (!ApiClient::normalizeServerUrl(lastConnection.server, true, &server, nullptr)
+        || !serverHistory.contains(server.toString())) {
+        lastConnection = {};
+    } else {
+        lastConnection.server = server;
+        if (!ConnectionProfile::validUsername(lastConnection.username)) {
+            lastConnection.username.clear();
+        }
+    }
 }
 
 EditorPreferences EditorPreferences::load()
@@ -82,6 +107,8 @@ EditorPreferences EditorPreferences::load()
     value.restoreWindowLayout = settings.value(QStringLiteral("editor/restoreWindowLayout"), value.restoreWindowLayout).toBool();
     value.rightDragPan = settings.value(QStringLiteral("editor/rightDragPan"), value.rightDragPan).toBool();
     value.graphZoomSensitivity = settings.value(QStringLiteral("editor/graphZoomSensitivity"), value.graphZoomSensitivity).toDouble();
+    value.lastConnection.server = QUrl(settings.value(QStringLiteral("connection/lastServer")).toString());
+    value.lastConnection.username = settings.value(QStringLiteral("connection/lastUsername")).toString();
     value.serverHistory = settings.value(QStringLiteral("connection/serverHistory")).toStringList();
     value.clamp();
     return value;
@@ -105,10 +132,21 @@ void EditorPreferences::save() const
     settings.setValue(QStringLiteral("editor/rightDragPan"), value.rightDragPan);
     settings.setValue(QStringLiteral("editor/graphZoomSensitivity"), value.graphZoomSensitivity);
     settings.setValue(QStringLiteral("connection/serverHistory"), value.serverHistory);
+    if (value.lastConnection.server.isEmpty()) {
+        settings.remove(QStringLiteral("connection/lastServer"));
+    } else {
+        settings.setValue(QStringLiteral("connection/lastServer"), value.lastConnection.server.toString());
+    }
+    if (value.lastConnection.username.isEmpty()) {
+        settings.remove(QStringLiteral("connection/lastUsername"));
+    } else {
+        settings.setValue(QStringLiteral("connection/lastUsername"), value.lastConnection.username);
+    }
 }
 
 EditorSettingsDialog::EditorSettingsDialog(const EditorPreferences &preferences, QWidget *parent)
     : QDialog(parent)
+    , m_lastConnection(preferences.lastConnection)
 {
     setWindowTitle(QStringLiteral("Editor settings"));
     setModal(true);
@@ -201,6 +239,7 @@ EditorSettingsDialog::EditorSettingsDialog(const EditorPreferences &preferences,
 EditorPreferences EditorSettingsDialog::preferences() const
 {
     EditorPreferences value;
+    value.lastConnection = m_lastConnection;
     value.requestTimeoutMs = m_requestTimeout->value() * 1000;
     value.authenticationTimeoutMs = m_authenticationTimeout->value() * 1000;
     value.uploadTimeoutMs = m_uploadTimeout->value() * 1000;

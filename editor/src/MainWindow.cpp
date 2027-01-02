@@ -591,11 +591,6 @@ void MainWindow::showSettings()
     }
     m_preferences = dialog.preferences();
     m_preferences.save();
-    QSettings settings;
-    const auto lastServer = settings.value(QStringLiteral("connection/lastServer")).toString();
-    if (!lastServer.isEmpty() && !m_preferences.serverHistory.contains(lastServer)) {
-        settings.remove(QStringLiteral("connection/lastServer"));
-    }
     applyPreferences();
     showStatusMessage(QStringLiteral("Network and editor settings applied immediately."), 5000);
 }
@@ -639,14 +634,13 @@ void MainWindow::restoreWindowLayout()
 
 void MainWindow::connectToServer()
 {
-    QSettings settings;
-    ConnectionDialog dialog(QUrl(settings.value(QStringLiteral("connection/lastServer")).toString()), this);
+    ConnectionDialog dialog(m_preferences.lastConnection.server, this);
     if (m_reopenSignIn) {
         dialog.setInitialMode(ConnectionDialog::AuthenticationMode::SignIn,
                               m_pendingSetupUsername);
     } else {
         dialog.setInitialMode(ConnectionDialog::AuthenticationMode::SignIn,
-                              settings.value(QStringLiteral("connection/lastUsername")).toString());
+                              m_preferences.lastConnection.username);
     }
     m_reopenSignIn = false;
     if (dialog.exec() != QDialog::Accepted) {
@@ -671,13 +665,7 @@ void MainWindow::connectToServer()
         return;
     }
     clearPendingSave();
-    settings.setValue(QStringLiteral("connection/lastServer"), normalized.toString());
-    settings.setValue(QStringLiteral("connection/lastUsername"), dialog.username());
-    m_preferences.serverHistory.removeAll(normalized.toString());
-    m_preferences.serverHistory.prepend(normalized.toString());
-    while (m_preferences.serverHistory.size() > 10) {
-        m_preferences.serverHistory.removeLast();
-    }
+    m_preferences.rememberConnection({normalized, dialog.username()});
     m_preferences.save();
     m_remoteMode = true;
     updateConnectionActions();

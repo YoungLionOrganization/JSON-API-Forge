@@ -3,6 +3,7 @@
 #include "UiSizing.hpp"
 
 #include "ApiClient.hpp"
+#include "EditorSettings.hpp"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -13,7 +14,6 @@
 #include <QPixmap>
 #include <QPushButton>
 #include <QRegularExpression>
-#include <QSettings>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -62,7 +62,8 @@ ConnectionDialog::ConnectionDialog(const QUrl &lastServer, QWidget *parent)
     if (!lastServer.isEmpty()) {
         serverHistory.append(lastServer.toString());
     }
-    for (const auto &entry : QSettings().value(QStringLiteral("connection/serverHistory")).toStringList()) {
+    const auto preferences = EditorPreferences::load();
+    for (const auto &entry : preferences.serverHistory) {
         if (!serverHistory.contains(entry)) {
             serverHistory.append(entry);
         }
@@ -215,9 +216,7 @@ void ConnectionDialog::validateAndAccept()
         m_error->show();
         return;
     }
-    static const QRegularExpression UsernamePattern(
-        QStringLiteral(R"(^[A-Za-z0-9](?:[A-Za-z0-9._-]{1,30}[A-Za-z0-9])$)"));
-    if (!UsernamePattern.match(username()).hasMatch()) {
+    if (!ConnectionProfile::validUsername(username())) {
         m_error->setText(QStringLiteral("Username must contain 3–32 safe letters, digits, dots, dashes or underscores."));
         m_error->show();
         return;

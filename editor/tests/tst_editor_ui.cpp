@@ -174,6 +174,7 @@ private slots:
     void reviewLocalMerge();
     void reviewRemoteOverlap();
     void connectionSecretIsolation();
+    void savedConnectionIsolation();
     void nativePluginConsent();
     void nativePluginRecovery();
     void localFileChangeNotice();
@@ -447,6 +448,52 @@ void EditorUiTests::nativePluginRecovery()
     QString error;
     QVERIFY(DocumentCodec::readLocal(path, disk, error));
     QCOMPARE(disk, original);
+}
+
+void EditorUiTests::savedConnectionIsolation()
+{
+    QSettings settings;
+    const auto first = QStringLiteral("https://first.example/forge");
+    const auto second = QStringLiteral("https://second.example");
+    const auto unsafe = QStringLiteral("https://user:private-value@bad.example");
+    const auto serverKey = QStringLiteral("connection/lastServer");
+    const auto accountKey = QStringLiteral("connection/lastUsername");
+    const auto historyKey = QStringLiteral("connection/serverHistory");
+    settings.setValue(historyKey, QStringList{unsafe, first, QStringLiteral("https://bad.example?token=private-value")});
+    settings.setValue(serverKey, first);
+    settings.setValue(accountKey, QStringLiteral("alice"));
+
+    auto prefs = EditorPreferences::load();
+    QCOMPARE(prefs.serverHistory, QStringList{first});
+    ConnectionDialog dialog(QUrl(first), nullptr);
+    for (auto *combo : dialog.findChildren<QComboBox *>()) {
+        if (combo->isEditable()) {
+            QCOMPARE(combo->count(), 1);
+            QCOMPARE(combo->itemText(0), first);
+        }
+    }
+    QCOMPARE(prefs.lastConnection.server, QUrl(first));
+    QCOMPARE(prefs.lastConnection.username, QStringLiteral("alice"));
+    prefs.rememberConnection({QUrl(second), QStringLiteral("bob")});
+    prefs.save();
+    const auto saved = EditorPreferences::load();
+    QCOMPARE(saved.lastConnection.server, QUrl(second));
+    QCOMPARE(saved.lastConnection.username, QStringLiteral("bob"));
+    QCOMPARE(saved.serverHistory, QStringList({second, first}));
+    QVERIFY(!settings.value(historyKey).toStringList().join(u' ').contains(QStringLiteral("private-value")));
+    prefs.rememberConnection({QUrl(second), QStringLiteral("bad-account?token=private-value")});
+    prefs.save();
+    QVERIFY(!settings.contains(accountKey));
+    prefs.rememberConnection({QUrl(second), QStringLiteral("bob")});
+    prefs.save();
+    EditorSettingsDialog edit(prefs);
+    auto *servers = edit.findChild<QListWidget *>();
+    QVERIFY(servers);
+    delete servers->takeItem(0);
+    edit.preferences().save();
+    QCOMPARE(EditorPreferences::load().serverHistory, QStringList{first});
+    QVERIFY(!settings.contains(serverKey));
+    QVERIFY(!settings.contains(accountKey));
 }
 
 void EditorUiTests::connectionSecretIsolation()
