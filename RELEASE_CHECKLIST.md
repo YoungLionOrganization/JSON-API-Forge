@@ -55,6 +55,8 @@ Editor, Python SDK and example applications keep their own branch/version/test/r
 ## Combined publication
 
 - [ ] The reviewed component plan matches all four source commits, workflow attempts and remote draft asset hashes.
+- [ ] Confirm each validation run comes from that component's packaging workflow. The release proof must match its source commit, build run, attempt and asset digests. Historical server proofs can omit the branch. The push gate must still identify `main`.
+- [ ] Verify signed checksums or build attestations independently. The suite's digest and workflow checks alone do not authenticate the publisher.
 - [ ] Controller CI and CodeQL pass on the workflow commit used for publication.
 - [ ] Copy/paste whitespace, preflight-before-write, tag/proof/digest tampering and partial publication recovery tests pass.
 - [ ] `all / validate` succeeds in Actions; source SHA input is optional.

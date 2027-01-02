@@ -16,11 +16,17 @@ from publish_release import normalize_sha, verify_remote
 from validate_release_assets import ROOT, digest
 
 COMPONENTS = ("server", "Editor", "python-library", "exampleApps")
-WORKFLOWS = {
-    "server": {"ci.yml", "codeql.yml", "server-builds.yml"},
-    "Editor": {"editor-build.yml", "editor-codeql.yml"},
-    "python-library": {"python-library.yml", "codeql.yml"},
-    "exampleApps": {"example-apps.yml", "codeql.yml"},
+BUILD_WORKFLOWS = {
+    "server": "server-builds.yml",
+    "Editor": "editor-build.yml",
+    "python-library": "python-library.yml",
+    "exampleApps": "example-apps.yml",
+}
+CHECKS = {
+    "server": {"ci.yml", "codeql.yml"},
+    "Editor": {"editor-codeql.yml"},
+    "python-library": {"codeql.yml"},
+    "exampleApps": {"codeql.yml"},
 }
 
 
@@ -73,16 +79,21 @@ def load_plan(path: Path) -> dict:
         if component["branch"] != branch or component["tag"] != tag:
             raise ValueError("Prepared component branch/tag mismatch")
         assets = component.get("assets", {})
-        if "release-build.json" not in assets or not assets:
-            raise ValueError("Missing publication proof manifest")
+        if "release-build.json" not in assets or not any(
+            key.endswith((".zip", ".tar.gz", ".whl", ".tar", ".exe", ".run", ".dmg")) for key in assets
+        ):
+            raise ValueError("Missing publication proof manifest or package")
         for asset_name, checksum in assets.items():
             if not re.fullmatch(r"[A-Za-z0-9._-]+", asset_name) or not re.fullmatch(r"[0-9a-f]{64}", checksum):
                 raise ValueError("Unsafe asset name or malformed digest")
         gates = component["required_workflows"]
-        if set(gates) != WORKFLOWS[name] or component["build_workflow"] not in gates:
-            raise ValueError("Missing prepared build gate")
-        for name, gate in gates.items():
-            if not re.fullmatch(r"[A-Za-z0-9_-]+\.yml", name) or any(
+        build = BUILD_WORKFLOWS[name]
+        if set(gates) != CHECKS[name] | {build} or component["build_workflow"] != build:
+            raise ValueError("Missing or incorrect prepared build gate")
+        if type(component.get("validation_run")) is not int or component["validation_run"] != gates[build].get("run_id"):
+            raise ValueError("Validation run differs from the prepared build")
+        for workflow, gate in gates.items():
+            if not re.fullmatch(r"[A-Za-z0-9_-]+\.yml", workflow) or any(
                 type(gate.get(key)) is not int or gate[key] < 1 for key in ("run_id", "run_attempt")
             ):
                 raise ValueError("Invalid workflow gate identity")
@@ -171,7 +182,8 @@ def verify_proof(component: dict, proof: dict) -> None:
         expected = {name: checksum for name, checksum in expected.items() if name.endswith((".zip", ".exe", ".run", ".dmg"))}
         if proof.get("call_client_revision") != 2 or len(expected) != 12:
             raise ValueError("Editor proof must cover all 12 binaries and call-client revision 2")
-    if component["name"] != "server" and proof.get("branch") != component["branch"]:
+    # Older server proofs omit the branch. Never accept an explicitly conflicting branch.
+    if (component["name"] != "server" or "branch" in proof) and proof.get("branch") != component["branch"]:
         raise ValueError("Release proof branch mismatch")
     if proof.get("assets") != expected:
         raise ValueError("Release proof asset set differs from the reviewed manifest")

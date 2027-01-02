@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import importlib.util
 import json
 import subprocess
@@ -61,6 +62,24 @@ def test_default_all_needs_no_sha_and_legacy_input_only_checks_main(suite, plan)
 )
 def test_modified_plan_is_rejected(suite, plan, tmp_path, mutate):
     mutate(plan)
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps(plan), encoding="utf-8")
+    with pytest.raises(ValueError):
+        suite.load_plan(path)
+
+
+@pytest.mark.parametrize("index", range(4))
+@pytest.mark.parametrize("change", ["wrong_workflow", "stale_validation", "proof_only"])
+def test_plan_binds_artifacts_to_component_build(suite, plan, tmp_path, index, change):
+    component = plan["components"][index]
+    gates = component["required_workflows"]
+    if change == "wrong_workflow":
+        workflow = next(key for key in gates if key != component["build_workflow"])
+        component.update(build_workflow=workflow, validation_run=gates[workflow]["run_id"])
+    elif change == "stale_validation":
+        component["validation_run"] += 1
+    else:
+        component["assets"] = {"release-build.json": "a" * 64}
     path = tmp_path / "plan.json"
     path.write_text(json.dumps(plan), encoding="utf-8")
     with pytest.raises(ValueError):
@@ -196,14 +215,13 @@ def test_changed_tag_or_draft_source_blocks_publication(suite, plan, monkeypatch
         suite.run_suite(plan, plan["components"], "publish", report_path=tmp_path / "source.json")
 
 
-@pytest.mark.parametrize("component_name", ["server", "Editor", "python-library", "exampleApps"])
-def test_proofs_bind_the_asset_set_to_exact_build_attempt(suite, plan, component_name):
-    component = next(item for item in plan["components"] if item["name"] == component_name)
+def build_proof(component):
+    component_name = component["name"]
     gate = component["required_workflows"][component["build_workflow"]]
     assets = {name: digest for name, digest in component["assets"].items() if name != "release-build.json"}
     if component_name == "Editor":
         assets = {name: digest for name, digest in assets.items() if name.endswith((".zip", ".run", ".exe", ".dmg"))}
-    proof = {
+    return {
         "sha": component["sha"],
         "version": "0.5.2",
         "branch": component["branch"],
@@ -212,7 +230,51 @@ def test_proofs_bind_the_asset_set_to_exact_build_attempt(suite, plan, component
         "assets": assets,
         "call_client_revision": 2,
     }
+
+
+@pytest.mark.parametrize("wrong_commit", [False, True])
+def test_downloaded_proofs_checked_before_any_write(suite, plan, monkeypatch, tmp_path, wrong_commit):
+    proofs = {}
+    for component in plan["components"]:
+        proof = build_proof(component)
+        if wrong_commit and component["name"] == "exampleApps":
+            proof["sha"] = plan["components"][0]["sha"]
+        body = json.dumps(proof).encode()
+        proofs[component["tag"]] = body
+        # Even an internally consistent file digest cannot substitute for the reviewed source SHA.
+        component["assets"]["release-build.json"] = hashlib.sha256(body).hexdigest()
+    download = suite.download_proof
+    calls, releases, tags = environment(suite, monkeypatch, plan)
+    monkeypatch.setattr(suite, "download_proof", download)
+
+    def fetch(command, **kwargs):
+        assert command[:3] == ["gh", "release", "download"]
+        (Path(command[-1]) / "release-build.json").write_bytes(proofs[command[3]])
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(suite.subprocess, "run", fetch)
+    report = tmp_path / "report.json"
+    if wrong_commit:
+        with pytest.raises(ValueError, match="source"):
+            suite.run_suite(plan, plan["components"], "publish", report_path=report)
+    else:
+        assert suite.run_suite(plan, plan["components"], "validate", report_path=report)["status"] == "ready"
+    assert not tags and not any(method in {"POST", "PATCH"} for method, _ in calls)
+    assert all(release["draft"] for release in releases.values())
+
+
+@pytest.mark.parametrize("component_name", ["server", "Editor", "python-library", "exampleApps"])
+def test_proofs_bind_the_asset_set_to_exact_build_attempt(suite, plan, component_name):
+    component = next(item for item in plan["components"] if item["name"] == component_name)
+    proof = build_proof(component)
     suite.verify_proof(component, proof)
+    with pytest.raises(ValueError, match="source"):
+        suite.verify_proof(component, {**proof, "sha": "a" * 40})
+    with pytest.raises(ValueError, match="branch"):
+        suite.verify_proof(component, {**proof, "branch": "other"})
+    if component_name == "server":
+        # Historical server proofs omit the branch. The source push gate still checks main.
+        suite.verify_proof(component, {k: v for k, v in proof.items() if k != "branch"})
     with pytest.raises(ValueError, match="attempt"):
         suite.verify_proof(component, {**proof, "run_attempt": "999"})
     with pytest.raises(ValueError, match="asset set"):
