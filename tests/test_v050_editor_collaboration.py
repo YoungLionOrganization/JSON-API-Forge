@@ -854,3 +854,32 @@ def test_recovery_rolls_back_on_audit_failure_and_limits_input(tmp_path, monkeyp
         old = {"username": "worker.one", "password": "Copper falcon maps quiet valleys 84!"}
         assert client.post(f"{root}/auth/login", json=old).status_code == 200
         assert client.post(path, json=body).status_code == 204
+
+
+def test_document_conflict_metadata_is_opt_in_and_read_scoped(tmp_path, monkeypatch):
+    app, _ = _account_app(tmp_path)
+    path = "/__forge/editor/v1/projects/Notes/documents/config/40-resources.json"
+    with TestClient(app) as client:
+        founder = {"Authorization": f"Bearer {_founder(client)}"}
+        worker = _register_worker(client, founder)
+        current = client.get(path, headers=founder).json()
+        assert current == client.get(path, headers=worker).json()
+        body = {"expected_sha256": current["sha256"], "content": '{\n  "resources": []\n}\n'}
+        saved = client.put(path, headers=founder, json=body)
+        assert saved.status_code == 200
+        legacy = client.put(path, headers=worker, json=body)
+        assert legacy.status_code == 409 and isinstance(legacy.json()["detail"], str)
+        worker["X-Forge-Conflict-Format"] = "revision-v1"
+        conflict = client.put(path, headers=worker, json=body)
+        assert conflict.status_code == 409
+        assert conflict.json()["detail"] == {"code": "document_revision_conflict", "current_sha256": saved.json()["sha256"]}
+        assert conflict.headers["cache-control"] == "no-store"
+        original = EditorAccess.permits
+        with monkeypatch.context() as patch:
+            patch.setattr(EditorAccess, "permits", lambda self, permission: permission != "documents.read" and original(self, permission))
+            denied = client.put(path, headers=worker, json=body)
+            assert denied.status_code == 409 and denied.json()["detail"] == {"code": "document_revision_conflict"}
+        assert client.get(path, headers=founder).json()["sha256"] == saved.json()["sha256"]
+        (tmp_path / "app/Notes/config/40-resources.json").unlink()
+        missing = client.put(path, headers=worker, json=body)
+        assert missing.status_code == 409 and missing.json()["detail"] == {"code": "document_revision_conflict"}

@@ -129,6 +129,12 @@ and `expired` counts removed rows. No usernames or addresses are labels.
 New databases index `window_started_at`. For older installations, review the
 query plan and provision that index through normal database maintenance.
 
+### Conditional document writes
+
+Send `X-Forge-Conflict-Format: revision-v1` on a document PUT to opt into structured revision conflicts. A stale `expected_sha256` returns HTTP 409 with `detail.code` set to `document_revision_conflict`. When the file still exists and the caller has read access, `detail.current_sha256` identifies the bytes checked under the project lock. A missing digest can indicate either deletion or limited access. No document content is returned. Clients without this header keep the existing text error. Other 409 errors retain their own meaning.
+
+Keep your draft, fetch the latest document and review both changes against the original. Only submit a new PUT after review, using the digest from the fresh GET. The conflict digest can already be stale.
+
 ### Active account sessions
 
 Session creation rechecks the account under a database lock. If the password changed or the account was disabled during login, the server returns 401 and issues no session.

@@ -72,6 +72,12 @@ class EditorModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class _DocumentRevisionConflict(HTTPException):
+    def __init__(self, message: str, current_sha256: str | None = None):
+        super().__init__(status_code=409, detail=message)
+        self.current_sha256 = current_sha256
+
+
 class DocumentWrite(EditorModel):
     content: str
     expected_sha256: str = Field(min_length=3, max_length=64)
@@ -548,10 +554,11 @@ class EditorControlPlane:
             exists = target.is_file() and not target.is_symlink()
             if exists:
                 current = target.read_bytes()
-                if payload.expected_sha256 != _digest(current):
-                    raise HTTPException(status_code=409, detail="Document changed on the server; reload before saving")
+                current_sha256 = _digest(current)
+                if payload.expected_sha256 != current_sha256:
+                    raise _DocumentRevisionConflict("Document changed on the server; reload before saving", current_sha256)
             elif payload.expected_sha256 != "new":
-                raise HTTPException(status_code=409, detail="Document no longer exists; reload before saving")
+                raise _DocumentRevisionConflict("Document no longer exists; reload before saving")
             elif target.exists():
                 raise HTTPException(status_code=409, detail="Document target is not a regular file")
 
@@ -1074,7 +1081,15 @@ def register_editor_api(
             raise HTTPException(status_code=403, detail="Missing Editor permission: documents.hooks.write")
         if document_path.startswith("graphs/") and not access.permits("documents.graphs.write"):
             raise HTTPException(status_code=403, detail="Missing Editor permission: documents.graphs.write")
-        digest = await control.write_document(project_name, document_path, payload)
+        try:
+            digest = await control.write_document(project_name, document_path, payload)
+        except _DocumentRevisionConflict as conflict:
+            if request.headers.get("X-Forge-Conflict-Format") != "revision-v1":
+                raise
+            detail = {"code": "document_revision_conflict"}
+            if conflict.current_sha256 and access.permits("documents.read"):
+                detail["current_sha256"] = conflict.current_sha256
+            raise HTTPException(409, detail, headers={"Cache-Control": "no-store"}) from None
         if not access.principal.legacy:
             await store_for(request).audit(
                 access.principal,
