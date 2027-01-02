@@ -22,6 +22,10 @@ Use `.dll` on Windows and `.dylib` on macOS. Imports are staged atomically in th
 
 Native plugins run with the Editor process's authority and are not sandboxed. Import only reviewed packages from a trusted publisher. A successful import is deliberately removed from the enabled-ID set; open **Manage plugins…** to review its identity, version, digest and permissions before enabling it.
 
+## Startup recovery
+
+Before native loading, identity checks and initialization, the host flushes the plugin ID and phase (`load`, `identity`, `initialize`) to desktop settings. Activation stops on failure. A pending marker causes the next launch to skip native Editor plugins. Successful initialization clears the marker. A crash after initialization or during shutdown may leave no marker. Use `--no-plugins` to recover manually and review the selection in **Manage plugins…** before restarting. See [the recovery procedure](../../EDITOR.md#plugins-and-forge-catalog).
+
 ## Native manifest contract
 
 Name the manifest `NAME.forgeplugin.json` and keep the referenced library beside it:

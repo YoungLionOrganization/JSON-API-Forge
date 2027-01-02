@@ -125,7 +125,7 @@ bool confirmNativePlugin(QWidget *parent, const PluginDescriptor &plugin)
 }
 } // namespace
 
-MainWindow::MainWindow(QWidget *parent, bool restoreLayout)
+MainWindow::MainWindow(QWidget *parent, bool restoreLayout, bool noPlugins)
     : QMainWindow(parent)
     , m_api(new ApiClient(this))
     , m_persistWindowLayout(restoreLayout)
@@ -156,7 +156,19 @@ MainWindow::MainWindow(QWidget *parent, bool restoreLayout)
         m_userPluginDirectory,
     };
     m_pluginManager = new PluginManager(pluginDirectories);
-    reloadPlugins();
+    const auto previous = QSettings().value(QStringLiteral("plugins/activation")).toMap();
+    m_safeMode = noPlugins || !previous.isEmpty();
+    if (m_safeMode) {
+        auto *notice = new QLabel(tr("Safe mode · native plugins disabled"), this);
+        notice->setObjectName(QStringLiteral("pluginSafeMode"));
+        statusBar()->addPermanentWidget(notice);
+        if (!previous.isEmpty()) {
+            showStatusMessage(tr("Plugin activation interrupted at %1 (%2). Review Manage plugins before restarting.")
+                .arg(previous.value(QStringLiteral("id")).toString(), previous.value(QStringLiteral("phase")).toString()), 15000);
+        }
+    } else {
+        reloadPlugins();
+    }
 
     connect(m_api, &ApiClient::jsonReceived, this, &MainWindow::handleApiJson);
     connect(m_api, &ApiClient::requestFailedDetailed, this, &MainWindow::handleApiError);
@@ -2148,7 +2160,13 @@ void MainWindow::managePlugins()
                            tr("Declared permissions"), QStringLiteral("Manifest")});
     tree->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     tree->header()->setSectionResizeMode(5, QHeaderView::Stretch);
-    const auto approvals = pluginApprovals();
+    if (m_safeMode) {
+        auto *recovery = new QLabel(tr("Safe mode starts with all plugins unchecked. Select only trusted plugins, "
+                                       "save and restart normally. Cancel keeps the previous settings."), &dialog);
+        recovery->setWordWrap(true);
+        layout->addWidget(recovery);
+    }
+    const auto approvals = m_safeMode ? QVariantMap{} : pluginApprovals();
     const auto approved = [&approvals](const PluginDescriptor &plugin) {
         return !plugin.manifestDigest.isEmpty() && approvals.value(plugin.id).toString() == plugin.manifestDigest;
     };
@@ -2185,6 +2203,17 @@ void MainWindow::managePlugins()
     QSettings settings;
     settings.setValue(QStringLiteral("plugins/approvedManifests"), selected);
     settings.setValue(QStringLiteral("plugins/enabledIds"), selected.keys());
+    settings.sync();
+    if (settings.status() != QSettings::NoError) {
+        QMessageBox::warning(this, tr("Plugins"), tr("Cannot save the plugin selection. Activation stopped."));
+        return;
+    }
+    settings.remove(QStringLiteral("plugins/activation"));
+    settings.sync();
+    if (m_safeMode) {
+        showStatusMessage(tr("Selection saved. Restart without --no-plugins to load approved plugins."), 10000);
+        return;
+    }
     reloadPlugins();
 }
 
@@ -2316,7 +2345,7 @@ QVariantMap MainWindow::pluginApprovals() const
 
 void MainWindow::reloadPlugins()
 {
-    if (m_pluginManager == nullptr) {
+    if (m_safeMode || m_pluginManager == nullptr) {
         return;
     }
     m_pluginToolBar->clear();

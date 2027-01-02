@@ -12,6 +12,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
+#include <QSettings>
 #include <QTemporaryDir>
 
 #include "SafeZipReader.hpp"
@@ -518,30 +519,39 @@ QStringList PluginManager::loadEnabled(const QVariantMap &approvals, ForgeEditor
             messages.append(QStringLiteral("%1: review required in Manage plugins").arg(descriptor.id));
             continue;
         }
+        // A native crash cannot be caught here. Flush the last attempted phase before entering plugin code.
+        QSettings settings;
+        const auto activation = QStringLiteral("plugins/activation");
+        const auto record = [&](const QString &phase) {
+            settings.setValue(activation, QVariantMap{{QStringLiteral("id"), descriptor.id}, {QStringLiteral("phase"), phase}});
+            settings.sync();
+            if (settings.status() == QSettings::NoError) { return true; }
+            messages.append(QStringLiteral("Cannot save plugin recovery state. Activation stopped."));
+            return false;
+        };
+        if (!record(QStringLiteral("load"))) { break; }
         auto *loader = new QPluginLoader(descriptor.libraryPath);
         QObject *instance = loader->instance();
         auto *plugin = qobject_cast<ForgeEditor::IEditorPlugin *>(instance);
-        if (plugin == nullptr) {
-            messages.append(QStringLiteral("%1: %2").arg(descriptor.name, loader->errorString()));
-            delete loader;
-            continue;
-        }
-        if (plugin->pluginId() != descriptor.id || plugin->apiVersion() != ForgeEditor::PluginApiVersion) {
-            messages.append(QStringLiteral("%1: runtime identity/API does not match its manifest.").arg(descriptor.name));
-            loader->unload();
-            delete loader;
-            continue;
-        }
         QString error;
-        if (!plugin->initialize(host, &error)) {
-            messages.append(QStringLiteral("%1: %2").arg(descriptor.name, error));
-            loader->unload();
-            delete loader;
-            continue;
+        if (!plugin) {
+            error = loader->errorString();
+        } else if (record(QStringLiteral("identity"))) {
+            if (plugin->pluginId() != descriptor.id || plugin->apiVersion() != ForgeEditor::PluginApiVersion) {
+                error = QStringLiteral("Runtime identity/API does not match the manifest.");
+            } else if (record(QStringLiteral("initialize")) && plugin->initialize(host, &error)) {
+                m_loaders.append(loader);
+                m_plugins.append(plugin);
+                settings.remove(activation);
+                settings.sync();
+                messages.append(QStringLiteral("Loaded %1 %2").arg(descriptor.name, descriptor.version));
+                continue;
+            }
         }
-        m_loaders.append(loader);
-        m_plugins.append(plugin);
-        messages.append(QStringLiteral("Loaded %1 %2").arg(descriptor.name, descriptor.version));
+        messages.append(QStringLiteral("%1: %2. Restart in safe mode to review plugins.").arg(descriptor.id, error));
+        loader->unload();
+        delete loader;
+        break;
     }
     return messages;
 }

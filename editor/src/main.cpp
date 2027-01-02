@@ -23,6 +23,9 @@ int main(int argc, char *argv[])
     parser.setApplicationDescription(QStringLiteral("Policy-aware visual and code editor for JSON API Forge"));
     parser.addHelpOption();
     parser.addVersionOption();
+    const QCommandLineOption noPlugins(QStringList{QStringLiteral("no-plugins")},
+                                       QStringLiteral("Start in safe mode without native Editor plugins."));
+    parser.addOption(noPlugins);
     const QCommandLineOption screenshotOption(
         QStringList{QStringLiteral("screenshot")},
         QStringLiteral("Render the initial window to <path> and exit (visual regression/packaging smoke test)."),
@@ -61,7 +64,7 @@ int main(int argc, char *argv[])
         requestedSize = QSize(width, height);
     }
 
-    MainWindow window(nullptr, !renderingPreview);
+    MainWindow window(nullptr, !renderingPreview, parser.isSet(noPlugins));
     if (requestedSize.isValid()) {
         window.resize(requestedSize);
     }

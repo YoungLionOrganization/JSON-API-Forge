@@ -98,6 +98,10 @@ The panel reads the API key from a named environment variable, invokes Python wi
 
 ## Plugins and Forge catalog
 
+If a native plugin prevents startup, launch `JSONAPIForgeEditor --no-plugins`. This session skips all native Editor plugins, including manual reloads. A failed or interrupted activation also puts the next launch into safe mode. The status bar names the last attempted plugin ID and phase. Close any other Editor instances before recovery because activation state is shared by the desktop profile.
+
+In safe mode, open **Plugins → Manage plugins…**. All entries start unchecked. Save the empty selection to disable them all, or reselect only trusted plugins and confirm their access. Restart without the flag to load the saved selection. Cancel leaves recovery pending after an interrupted activation. A manual safe-mode launch alone does not change your selection. Recovery does not rewrite project files.
+
 Local native plugins can contribute palette components, graph node types, actions and dock widgets. A manifest must use API v2, declare a lowercase SHA-256 digest and list its requested permissions. The Editor constrains libraries to approved plugin directories, rejects symlinks and identity/API mismatches, verifies the binary digest before loading, and requires explicit per-ID enablement.
 
 **Plugins → Import plugin from ZIP…** stages one reviewed package in the per-user plugin directory. The importer rejects traversal/absolute/control-character paths, symlinks, duplicate/case-colliding paths, archive bombs, excessive entries/sizes, bad ZIP CRCs, invalid manifests, digest mismatches and incompatible native libraries. Import never enables or loads the plugin; review it separately in **Manage plugins…**.

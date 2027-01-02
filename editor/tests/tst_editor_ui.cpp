@@ -172,6 +172,7 @@ private slots:
     void reviewLocalMerge();
     void reviewRemoteOverlap();
     void nativePluginConsent();
+    void nativePluginRecovery();
     void localFileChangeNotice();
     void invalidLocalInputPreservesDocument();
     void duplicateMembersKeepOriginalCode();
@@ -377,6 +378,72 @@ void EditorUiTests::localFileChangeNotice()
     QCOMPARE(window.m_codeEditor->toPlainText(), draft);
     window.showWelcome();
     QVERIFY(!notice());
+}
+
+void EditorUiTests::nativePluginRecovery()
+{
+    QTemporaryDir project;
+    QVERIFY(project.isValid());
+    const auto path = project.filePath(QStringLiteral("app.json"));
+    const QByteArray original(R"({"name":"preserved"})");
+    QVERIFY(DocumentCodec::saveAtomically(path, original, nullptr));
+    const QFileInfo module(QString::fromUtf8(FORGE_FAILING_PLUGIN));
+    QFile binary(module.absoluteFilePath());
+    QVERIFY(binary.open(QIODevice::ReadOnly));
+    const auto id = QStringLiteral("fixture.failure");
+    const QJsonObject manifest{
+        {QStringLiteral("id"), id}, {QStringLiteral("version"), QStringLiteral("1.0.0")},
+        {QStringLiteral("apiVersion"), ForgeEditor::PluginApiVersion}, {QStringLiteral("library"), module.fileName()},
+        {QStringLiteral("sha256"), DocumentCodec::sha256(binary.readAll())},
+    };
+    binary.close();
+    QTemporaryDir plugins;
+    QVERIFY(plugins.isValid());
+    QVERIFY(QFile::copy(module.absoluteFilePath(), plugins.filePath(module.fileName())));
+    const auto bytes = QJsonDocument(manifest).toJson();
+    QVERIFY(DocumentCodec::saveAtomically(plugins.filePath(QStringLiteral("failure.forgeplugin.json")), bytes, nullptr));
+    const auto attach = [&plugins](MainWindow &window) {
+        delete window.m_pluginManager;
+        window.m_pluginManager = new PluginManager({plugins.path()});
+        window.reloadPlugins();
+    };
+    QSettings settings;
+    settings.setValue(QStringLiteral("plugins/enabledIds"), QStringList{id});
+    settings.setValue(QStringLiteral("plugins/approvedManifests"), QVariantMap{{id, DocumentCodec::sha256(bytes)}});
+    qApp->setProperty("fixtureInitialized", false);
+    {
+        MainWindow forced(nullptr, false, true);
+        attach(forced);
+        QVERIFY(!qApp->property("fixtureInitialized").toBool());
+        QVERIFY(!settings.contains(QStringLiteral("plugins/activation")));
+    }
+    {
+        MainWindow first(nullptr, false);
+        attach(first);
+        QVERIFY(qApp->property("fixtureInitialized").toBool());
+    }
+    const auto marker = settings.value(QStringLiteral("plugins/activation")).toMap();
+    QCOMPARE(marker.value(QStringLiteral("id")).toString(), id);
+    QCOMPARE(marker.value(QStringLiteral("phase")).toString(), QStringLiteral("initialize"));
+    qApp->setProperty("fixtureInitialized", false);
+    MainWindow recovery(nullptr, false);
+    attach(recovery);
+    QVERIFY(!qApp->property("fixtureInitialized").toBool());
+    recovery.m_currentProjectPath = project.path();
+    recovery.openLocalDocument(QStringLiteral("app.json"));
+    QCOMPARE(recovery.currentEditorBytes(), original);
+    recovery.m_codeEditor->setPlainText(QStringLiteral("{}"));
+    QTimer::singleShot(0, &recovery, [] {
+        if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget())) { dialog->accept(); }
+    });
+    recovery.managePlugins();
+    QVERIFY(!settings.contains(QStringLiteral("plugins/activation")));
+    QVERIFY(recovery.pluginApprovals().isEmpty());
+    QVERIFY(recovery.m_dirty);
+    QByteArray disk;
+    QString error;
+    QVERIFY(DocumentCodec::readLocal(path, disk, error));
+    QCOMPARE(disk, original);
 }
 
 void EditorUiTests::nativePluginConsent()

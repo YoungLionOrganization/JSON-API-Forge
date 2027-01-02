@@ -31,7 +31,7 @@ class MainWindow final : public QMainWindow, public ForgeEditor::EditorHost {
     Q_OBJECT
 
 public:
-    explicit MainWindow(QWidget *parent = nullptr, bool restoreLayout = true);
+    explicit MainWindow(QWidget *parent = nullptr, bool restoreLayout = true, bool noPlugins = false);
     ~MainWindow() override;
     void showGraphPreview();
     void showTeamPreview();
@@ -108,6 +108,7 @@ private:
 
     ApiClient *m_api = nullptr;
     PluginManager *m_pluginManager = nullptr;
+    bool m_safeMode = false;
     QSplitter *m_rootSplitter = nullptr;
     QWidget *m_sidebar = nullptr;
     QToolButton *m_sidebarButton = nullptr;
