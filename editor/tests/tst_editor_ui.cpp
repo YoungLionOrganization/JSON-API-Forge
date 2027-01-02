@@ -175,6 +175,7 @@ private slots:
     void reviewRemoteOverlap();
     void connectionSecretIsolation();
     void savedConnectionIsolation();
+    void accountChangeRequiresDiscard();
     void nativePluginConsent();
     void nativePluginRecovery();
     void localFileChangeNotice();
@@ -448,6 +449,62 @@ void EditorUiTests::nativePluginRecovery()
     QString error;
     QVERIFY(DocumentCodec::readLocal(path, disk, error));
     QCOMPARE(disk, original);
+}
+
+void EditorUiTests::accountChangeRequiresDiscard()
+{
+    WorkspaceServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    MainWindow window(nullptr, false);
+    QString error;
+    QVERIFY(window.m_api->configureServer(server.url(), true, &error));
+    window.m_remoteMode = true;
+    window.m_remoteUsername = QStringLiteral("alice");
+    window.m_preferences.rememberConnection({server.url(), window.m_remoteUsername});
+    window.m_preferences.save();
+    window.m_currentProject = QStringLiteral("Alpha");
+    const QByteArray base(R"({"v":1})");
+    window.loadDocument(QStringLiteral("app.json"), base, DocumentCodec::sha256(base));
+    const auto draft = QStringLiteral(R"({"private":true})");
+    window.m_codeEditor->setPlainText(draft);
+    QVERIFY(window.m_dirty);
+    bool asked = false;
+    bool discard = false;
+    QTimer timer;
+    connect(&timer, &QTimer::timeout, &window, [&] {
+        if (auto *connection = qobject_cast<ConnectionDialog *>(QApplication::activeModalWidget())) {
+            connection->setInitialMode(ConnectionDialog::AuthenticationMode::SignIn, QStringLiteral("bob"));
+            connection->findChild<QCheckBox *>()->setChecked(true);
+            connection->accept();
+        } else if (auto *prompt = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+            asked = prompt->standardButtons().testFlag(QMessageBox::Discard);
+            if (discard && asked) {
+                prompt->button(QMessageBox::Discard)->click();
+            } else {
+                prompt->reject();
+            }
+        }
+    });
+    timer.start(10);
+    window.connectToServer();
+    timer.stop();
+    QVERIFY(asked);
+    QCOMPARE(window.m_codeEditor->toPlainText(), draft);
+    QVERIFY(window.m_dirty);
+    QCOMPARE(EditorPreferences::load().lastConnection.username, QStringLiteral("alice"));
+    QVERIFY(server.requests.isEmpty());
+
+    discard = true;
+    asked = false;
+    timer.start(10);
+    window.connectToServer();
+    timer.stop();
+    QVERIFY(asked);
+    QVERIFY(!window.m_dirty);
+    QVERIFY(window.m_codeEditor->toPlainText().isEmpty());
+    QVERIFY(window.m_currentDocument.isEmpty());
+    QVERIFY(window.m_currentProject.isEmpty());
+    QCOMPARE(EditorPreferences::load().lastConnection.username, QStringLiteral("bob"));
 }
 
 void EditorUiTests::savedConnectionIsolation()

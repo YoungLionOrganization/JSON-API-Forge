@@ -166,6 +166,7 @@ private:
 
     EditorPreferences m_preferences;
     QString m_pendingSetupUsername;
+    QString m_remoteUsername;
     QString m_pendingSaveProject;
     QString m_pendingSaveDocument;
     QString m_pendingSaveDigest;

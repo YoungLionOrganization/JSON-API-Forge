@@ -653,9 +653,11 @@ void MainWindow::connectToServer()
         QMessageBox::warning(this, QStringLiteral("Cannot connect"), error);
         return;
     }
-    const bool sameServer = m_remoteMode && m_api->hasServer()
-        && normalized == m_api->serverUrl();
-    if (m_dirty && !sameServer && !confirmDiscard()) {
+    const bool sameAccount = m_remoteMode && m_api->hasServer()
+        && normalized == m_api->serverUrl() && !m_remoteUsername.isEmpty()
+        && m_remoteUsername == dialog.username()
+        && dialog.authenticationMode() == ConnectionDialog::AuthenticationMode::SignIn;
+    if (m_dirty && !sameAccount && !confirmDiscard()) {
         return;
     }
     const QScopedValueRollback<bool> disconnecting(m_disconnecting, true);
@@ -665,11 +667,13 @@ void MainWindow::connectToServer()
         return;
     }
     clearPendingSave();
-    m_preferences.rememberConnection({normalized, dialog.username()});
+    m_remoteUsername = dialog.username();
+    m_preferences.rememberConnection({normalized, m_remoteUsername});
     m_preferences.save();
     m_remoteMode = true;
     updateConnectionActions();
-    if (!sameServer) {
+    if (!sameAccount) {
+        m_codeEditor->clear();
         m_workspaceRoot.clear();
         m_currentProject.clear();
         m_currentProjectPath.clear();
@@ -710,6 +714,7 @@ void MainWindow::disconnectServer()
         m_api->logout();
     }
     m_remoteMode = false;
+    m_remoteUsername.clear();
     m_api->clearCredentials();
     updateConnectionActions();
     m_projects->clear();
@@ -745,6 +750,7 @@ void MainWindow::openLocalWorkspace()
     }
     const QScopedValueRollback<bool> disconnecting(m_disconnecting, true);
     m_remoteMode = false;
+    m_remoteUsername.clear();
     m_api->clearCredentials();
     clearPendingSave();
     updateConnectionActions();
