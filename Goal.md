@@ -15,12 +15,28 @@ defines the scope in 25.5, 31.2–31.4 and 32.2. The
 
 ## Verification to carry forward
 
-With examples `ac62e1d`, server `90a837f` and SDK `6a631a8` on Linux
-CPython 3.12.14, the catalog check verified 20 generated projects.
-The installer and release tool suite ran 20 tests with three skips.
-A clean server copy passed `python forge.py init`, `validate`, `doctor`
-and `scripts/smoke-example-apps.py` for all 25 projects.
+The Linux CPython 3.12.14 run used these three revisions.
 
-Next, repeat with the latest reviewed revisions. Record the three SHAs,
-Python and OS versions, skipped checks and archive digests. Collect native
-Windows installer evidence and the remaining Python versions before release.
+| Component | Revision |
+| --- | --- |
+| Examples | `ab17f98c70abc24b843b25eaaa7083535ee7fba3` |
+| Server | `e9d66aade085c4df3beaf1d70a8a9478132b0056` |
+| Python SDK | `5df1545ed328cc8915be6f0457426b107a6a5d11` |
+
+The catalog check verified 20 generated projects. In a clean server archive
+with all 25 projects and the SDK source on the import path,
+`python forge.py init`, `python forge.py validate`, `python forge.py doctor`
+and `scripts/smoke-example-apps.py` passed. This included batch rollback,
+cursor traversal, asynchronous SDK calls, realtime events and media.
+
+The tooling suite passed 17 tests. Linux skipped two Windows junction tests
+and one PowerShell installer test. Two independent ZIP builds matched
+byte for byte and all 233 internal file digests matched `SHA256SUMS`.
+The archive SHA-256 was
+`acedb427d0feaa272d1de13c05b03d1760b8aef116328cbae6c5ebe41a8181fc`.
+
+[Hosted run 53179357684](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53179357684)
+passed the Linux and Windows installers and Python 3.10–3.14 runtime jobs
+with the workflow's pinned dependencies. For the next release, repeat the
+platform matrix with the reviewed candidate revisions and compare the
+installed SDK wheel against the source run above.
