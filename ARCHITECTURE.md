@@ -210,7 +210,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-libr
 - Cover sync/async parity where applicable and document compatibility implications.
 - Add focused regression tests and pass SDK CI; keep the PR independently reviewable.
 
-Static review: confirm behavior before implementation. Priority is an engineering impact estimate, not CVSS.
+**Verification evidence:** At `5df1545ed328cc8915be6f0457426b107a6a5d11` on Linux CPython 3.12.14, `python -m pytest -q tests/test_private_tls.py` passed in a 145-test selection. With `TransportOptions` in `json_api_forge/options.py` and `client.py`, sync and async loopback handshakes succeeded with a private CA and trusted client certificate. Unrelated roots, missing or foreign client identity under mTLS and plain HTTP with TLS files failed. Raw TLS alerts were not retried. The PEM file interface does not prompt for encrypted keys. [All 26 SDK jobs passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53221939050).
 
 ### 4.9 Provide opt-in controlled proxy support
 
@@ -250,7 +250,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-libr
 - Cover sync/async parity where applicable and document compatibility implications.
 - Add focused regression tests and pass SDK CI; keep the PR independently reviewable.
 
-Static review: confirm behavior before implementation. Priority is an engineering impact estimate, not CVSS.
+**Verification evidence:** At `5df1545ed328cc8915be6f0457426b107a6a5d11` on Linux CPython 3.12.14, `python -m pytest -q tests/test_request_credentials.py` passed in a 145-test selection. The sync and async HTTPX fixtures for `json_api_forge/client.py` and `enterprise.py` rejected mixed, duplicate and cookie credentials before I/O. Cluster calls sent only the selected endpoint credential and endpoint repr omitted secrets. A single Bearer header remains available on otherwise anonymous requests. Custom factories own credential selection. [All 26 SDK jobs passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53221939050).
 
 ## 5.0 Request bodies JSON fidelity and outbound budgets
 
@@ -1564,7 +1564,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 ### 21.4 Distinguish atomic visibility from durability
 
-**Implementation / acceptance:** Flush/fsync temporary, replace and fsync POSIX parent; postcommit failure typed as committed-but-durability-uncertain, no incorrect rollback claim.
+**Implementation / acceptance:** Flush/fsync temporary, replace and fsync POSIX parent; postcommit failure typed as committed-but-durability-uncertain, no incorrect rollback claim. **Verification evidence:** At `5df1545ed328cc8915be6f0457426b107a6a5d11` on Linux CPython 3.12.14, `python -m pytest -q tests/test_download_destination.py` passed in a 145-test selection. Both clients use `json_api_forge/control_plane.py:_atomic_save`. Injected file sync failure preserved prior bytes. Directory sync failure after atomic replacement preserved the new bytes and reported committed=True without a temporary file. The fixture simulates a filesystem error. Power loss remains untested. [All 26 SDK jobs passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53221939050).
 
 ### 21.5 Verify server integrity metadata
 
@@ -1612,7 +1612,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-libr
 - Cover sync/async parity where applicable and document compatibility implications.
 - Add focused regression tests and pass SDK CI; keep the PR independently reviewable.
 
-Static review: confirm behavior before implementation. Priority is an engineering impact estimate, not CVSS.
+**Verification evidence:** At `5df1545ed328cc8915be6f0457426b107a6a5d11` on Linux CPython 3.12.14, `python -m pytest -q tests/test_download_destination.py` passed in a 145-test selection. Both clients use `json_api_forge/control_plane.py:_atomic_save`. With overwrite=False an existing name or one created during the request survived unchanged. Explicit replacement and no-overwrite creation both succeeded. Directories were rejected. The compatible default still replaces files, and the POSIX no-overwrite path requires hard links. [All 26 SDK jobs passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53221939050).
 
 ### 21.9 Distinguish post-commit attachment durability failures
 
@@ -1632,7 +1632,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-libr
 - Cover sync/async parity where applicable and document compatibility implications.
 - Add focused regression tests and pass SDK CI; keep the PR independently reviewable.
 
-Static review: confirm behavior before implementation. Priority is an engineering impact estimate, not CVSS.
+**Verification evidence:** At `5df1545ed328cc8915be6f0457426b107a6a5d11` on Linux CPython 3.12.14, `python -m pytest -q tests/test_download_destination.py` passed in a 145-test selection. Both clients use `json_api_forge/control_plane.py:_atomic_save`. A post-rename directory sync failure raised ForgeAttachmentDurabilityError with the resolved destination and original OSError cause. The message omitted the path. The file remained visible and the fixture found no temporary residue. Windows does not use the POSIX directory sync step. [All 26 SDK jobs passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53221939050).
 
 ### 21.10 Support attachment destination identity confinement
 
@@ -1652,7 +1652,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-libr
 - Cover sync/async parity where applicable and document compatibility implications.
 - Add focused regression tests and pass SDK CI; keep the PR independently reviewable.
 
-Static review: confirm behavior before implementation. Priority is an engineering impact estimate, not CVSS.
+**Verification evidence:** At `5df1545ed328cc8915be6f0457426b107a6a5d11` on Linux CPython 3.12.14, `python -m pytest -q tests/test_download_destination.py` passed in a 145-test selection. Both clients use `json_api_forge/control_plane.py:_atomic_save`. Replacing the parent during a download aborted publication. A POSIX swap after file sync left both original and replacement content intact and removed the staged file through the original descriptor. Path-only fallback platforms require trusted directories because rechecks cannot prevent every concurrent rename. [All 26 SDK jobs passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53221939050).
 
 ### 21.11 Add attachment integrity contract for downloads
 

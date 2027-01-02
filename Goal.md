@@ -11,6 +11,19 @@ Apply each case to both synchronous and asynchronous clients.
 | 16.7 (#130), 16.8 | Start with an active session. Return malformed credentials, a valid login and a delayed failure from the old session. | Only a validated response replaces credentials. A stale failure cannot clear the replacement or expose its token. |
 | 7.2–7.6, 14.7 (#94) | Simulate a lost response after a write and failover to a different idempotency store. | No unsafe replay occurs. All permitted attempts share one time budget and request identity. |
 
+## Next attachment checks
+
+For 21.1, 21.5–21.7 and [#119](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/119),
+measure peak memory while streaming a large attachment to a private
+temporary file. Compare byte counts and trusted server digest metadata when
+available. Cancel before and after publication and inspect the destination,
+temporary files and returned outcome. Keep the existing no-overwrite,
+parent identity and durability tests in the same run.
+
+Run `python -m pytest -q tests/test_download_destination.py tests/test_async_attachment_io.py tests/test_response_budget.py`.
+The current download path buffers the bounded response. Passing the
+filesystem tests alone does not establish a streaming memory bound.
+
 ## Checks and handoff
 
 Run `python -m pytest -q tests/test_response_budget.py tests/test_python_control_plane.py tests/test_session_adoption.py`
