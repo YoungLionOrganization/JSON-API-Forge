@@ -20,12 +20,14 @@ class Bucket:
 
 
 class MemoryRateLimiter:
+    MAX_OVERFLOW_POLICIES = 128
+
     def __init__(self, *, max_buckets: int = 50_000, idle_ttl_seconds: int = 600, cleanup_interval_seconds: int = 30):
         self.max_buckets = max(100, int(max_buckets))
         self.idle_ttl_seconds = max(10, int(idle_ttl_seconds))
         self.cleanup_interval_seconds = max(1, int(cleanup_interval_seconds))
         self._buckets: dict[str, Bucket] = {}
-        self._overflow_buckets: dict[str, Bucket] = {}
+        self._overflow_buckets: dict[tuple[str, int, int, int], Bucket] = {}
         self._lock = asyncio.Lock()
         self._next_cleanup = time.monotonic() + self.cleanup_interval_seconds
         self._reported_buckets = (0, 0)
@@ -41,34 +43,38 @@ class MemoryRateLimiter:
             return
         for key in [k for k, b in self._buckets.items() if b.safe_expire_at <= now]:
             self._buckets.pop(key, None)
+        for policy in [p for p, b in self._overflow_buckets.items() if b.safe_expire_at <= now]:
+            self._overflow_buckets.pop(policy)
         self._next_cleanup = now + self.cleanup_interval_seconds
 
-    async def check(self, identity: str, limit: int, window_seconds: int, burst: int | None = None) -> None:
+    async def check(
+        self, identity: str, limit: int, window_seconds: int, burst: int | None = None, *, overflow_policy: str = "global"
+    ) -> None:
         capacity = float(burst or limit)
         refill = float(limit) / max(float(window_seconds), 1.0)
         safe_idle = max(float(self.idle_ttl_seconds), capacity / refill)
-        now = time.monotonic()
         async with self._lock:
+            now = time.monotonic()
             self._cleanup_locked(now)
-            key = identity
-            bucket = self._buckets.get(key)
-            overflow = False
-            if bucket is None and len(self._buckets) >= self.max_buckets:
-                key = sha256(f"{limit}:{window_seconds}:{burst or 0}".encode()).hexdigest()[:16]
-                overflow = True
-                bucket = self._overflow_buckets.get(key)
-            if bucket is None:
-                bucket = Bucket(capacity, now, now, now + safe_idle)
-                if overflow:
-                    if len(self._overflow_buckets) >= 128 and key not in self._overflow_buckets:
-                        key = "shared"
-                        bucket = self._overflow_buckets.get(key) or bucket
-                    self._overflow_buckets[key] = bucket
-                else:
-                    self._buckets[key] = bucket
-            self._report_occupancy()
+            bucket = self._buckets.get(identity)
+            overflow = bucket is None and len(self._buckets) >= self.max_buckets
             if overflow:
                 observe_memory_limiter_overflow()
+                policy = (overflow_policy, limit, window_seconds, burst or limit)
+                bucket = self._overflow_buckets.get(policy)
+                if bucket is None:
+                    if len(self._overflow_buckets) >= self.MAX_OVERFLOW_POLICIES:
+                        self._report_occupancy()
+                        observe_memory_limiter_rejection(overflow=True)
+                        raise HTTPException(
+                            status_code=503,
+                            detail="Rate limiter policy capacity exhausted",
+                            headers={"Retry-After": str(max(1, math.ceil(self._next_cleanup - now)))},
+                        )
+                    bucket = self._overflow_buckets[policy] = Bucket(capacity, now, now)
+            elif bucket is None:
+                bucket = self._buckets[identity] = Bucket(capacity, now, now)
+            self._report_occupancy()
             bucket.tokens = min(capacity, bucket.tokens + (now - bucket.updated) * refill)
             bucket.updated = now
             bucket.last_seen = now
@@ -119,7 +125,9 @@ class RedisRateLimiter:
         self.redis = from_url(url, encoding="utf-8", decode_responses=True)
         self.prefix = prefix.rstrip(":")
 
-    async def check(self, identity: str, limit: int, window_seconds: int, burst: int | None = None) -> None:
+    async def check(
+        self, identity: str, limit: int, window_seconds: int, burst: int | None = None, *, overflow_policy: str = "global"
+    ) -> None:
         capacity = float(burst or limit)
         rate = float(limit) / max(float(window_seconds), 1.0)
         digest = sha256(identity.encode()).hexdigest()[:40]

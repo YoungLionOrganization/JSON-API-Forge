@@ -268,9 +268,11 @@ def create_app(*, apps_dir: Path | str | None = None, _configuration=None, _reus
     def runtime_for_path(path: str) -> ProjectRuntime | None:
         return runtime_manager.for_path(path)
 
-    async def _limiter_check(runtime: ProjectRuntime, identity: str, limit: int, window: int, burst: int | None) -> None:
+    async def _limiter_check(
+        runtime: ProjectRuntime, identity: str, limit: int, window: int, burst: int | None, *, overflow_policy: str = "global"
+    ) -> None:
         try:
-            await runtime.limiter.check(identity, limit, window, burst)
+            await runtime.limiter.check(identity, limit, window, burst, overflow_policy=overflow_policy)
         except HTTPException:
             raise
         except Exception as exc:
@@ -338,6 +340,7 @@ def create_app(*, apps_dir: Path | str | None = None, _configuration=None, _reus
                         cfg.rate_limit.pre_auth_requests,
                         cfg.rate_limit.pre_auth_window_seconds,
                         cfg.rate_limit.pre_auth_burst,
+                        overflow_policy="preauth",
                     )
 
                 gate_started = time.perf_counter()
@@ -410,6 +413,7 @@ def create_app(*, apps_dir: Path | str | None = None, _configuration=None, _reus
                     cfg.rate_limit.route_requests,
                     cfg.rate_limit.route_window_seconds or cfg.rate_limit.window_seconds,
                     cfg.rate_limit.route_burst,
+                    overflow_policy=f"route:{request.method}:{route_template}",
                 )
         return principal
 

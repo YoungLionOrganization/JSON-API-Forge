@@ -1053,6 +1053,7 @@ def register_project_routes(*, app, runtime, principal_for, require, hide_intern
                             _project.rate_limit.pre_auth_requests,
                             _project.rate_limit.pre_auth_window_seconds,
                             _project.rate_limit.pre_auth_burst,
+                            overflow_policy="preauth",
                         )
                     p = await authenticate_request(websocket, _project, app.state.internal_engine)
                     require(p, _c.subscribe_permission)
@@ -1079,6 +1080,7 @@ def register_project_routes(*, app, runtime, principal_for, require, hide_intern
                                 _c.websocket_message_requests or p.rate_requests or _project.rate_limit.requests,
                                 _c.websocket_message_window_seconds or p.rate_window_seconds or _project.rate_limit.window_seconds,
                                 _c.websocket_message_burst or p.rate_burst or _project.rate_limit.burst,
+                                overflow_policy=f"ws:{_c.name}",
                             )
                         await _rt.event_hub.publish(_c.name, {"channel": _c.name, "event": message, "publisher": p.subject})
                 except WebSocketDisconnect:

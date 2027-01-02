@@ -52,3 +52,53 @@ async def test_memory_limiter_saturation_metrics_and_cleanup():
         await second.close()
     assert metric_value(buckets, kind="normal") == baseline_normal
     assert metric_value(buckets, kind="overflow") == baseline_overflow
+
+
+@pytest.mark.asyncio
+async def test_overflow_capacity_never_reassigns_live_policy_debt(monkeypatch):
+    from types import SimpleNamespace
+
+    now = 100.0
+    monkeypatch.setattr("framework.rate_limit.time", SimpleNamespace(monotonic=lambda: now))
+    limiter = MemoryRateLimiter(max_buckets=100, idle_ttl_seconds=10, cleanup_interval_seconds=1)
+    try:
+        for i in range(100):
+            await limiter.check(f"user-{i}", 1, 3600)
+        for i in range(128):
+            await limiter.check(f"overflow-{i}", i + 1, 60, 2)
+        for i in range(256):
+            with pytest.raises(HTTPException) as busy:
+                await limiter.check(f"extra-{i}", 500 + i, 60, 2)
+            assert busy.value.status_code == 503 and int(busy.value.headers["Retry-After"]) >= 1
+        assert len(limiter._overflow_buckets) == 128
+        for i in range(128):
+            await limiter.check("last", i + 1, 60, 2)
+            with pytest.raises(HTTPException) as denied:
+                await limiter.check("next", i + 1, 60, 2)
+            assert denied.value.status_code == 429
+        now += 11
+        await limiter.check("newcomer", 777, 60, 2)
+        assert len(limiter._overflow_buckets) < 128
+        with pytest.raises(HTTPException) as denied:
+            await limiter.check("same-slow-policy", 1, 60, 2)
+        assert denied.value.status_code == 429
+        assert len(limiter._buckets) == 100
+    finally:
+        await limiter.close()
+
+
+@pytest.mark.asyncio
+async def test_equal_rate_overflow_scopes_are_independent():
+    limiter = MemoryRateLimiter(max_buckets=100)
+    try:
+        for i in range(100):
+            await limiter.check(str(i), 1, 3600)
+        scopes = ("preauth", "global", "route:GET:/notes", "route:POST:/notes", "ws:public")
+        for scope in scopes:
+            await limiter.check("first", 1, 3600, overflow_policy=scope)
+            with pytest.raises(HTTPException) as denied:
+                await limiter.check("other", 1, 3600, 1, overflow_policy=scope)
+            assert denied.value.status_code == 429
+        assert len(limiter._overflow_buckets) == len(scopes)
+    finally:
+        await limiter.close()

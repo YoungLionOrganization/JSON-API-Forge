@@ -51,8 +51,8 @@ class FakeLimiter:
         self.calls = []
         self.fail = None
 
-    async def check(self, identity, limit, window, burst=None):
-        self.calls.append((identity, limit, window, burst))
+    async def check(self, identity, limit, window, burst=None, *, overflow_policy="global"):
+        self.calls.append((identity, limit, window, burst, overflow_policy))
         if self.fail:
             raise self.fail
 
@@ -258,6 +258,7 @@ def test_factory_http_security_cors_headers_rate_limits_and_global_docs(monkeypa
         assert client.get("/api/p/v1/probe", headers={"host": "other.example", "X-API-Key": "good"}).status_code == 400
         assert client.post("/api/p/v1/echo", content=b"x" * 2048, headers={"X-API-Key": "good"}).status_code == 413
         calls = FakeManager.last.runtimes["p"].limiter.calls
+        assert {"preauth", "global"} <= {x[4] for x in calls}
         ids = [x[0] for x in calls]
         assert any(":preauth:ip:" in x for x in ids) and "p:api_key:api-key:1:good:global" in ids
         assert client.get("/metrics").status_code == 401
