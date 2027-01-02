@@ -1346,7 +1346,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framew
 - Add focused regression coverage and document new behavior.
 - Pass main CI with a reviewable, isolated PR.
 
-Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
+**Verification evidence:** At `ad6c17c9a4c6865d026b84e017e911eeac9b3b48` on Debian Linux CPython 3.12.14, `python -m pytest -q tests/test_v050_editor_collaboration.py tests/test_editor_login_retention.py` passed 22 tests. The SQLite HTTP fixture exercised `framework/editor_identity.py` and `framework/editor_api.py`. Concurrent redemption returned one 204 and one 401. Unauthorized, expired, rotated, disabled and reused credentials were rejected. Both prior sessions failed, the new password worked and a failed audit write rolled back consumption and revocation. An intervening password change prevented login with stale credentials. Full suite 506 passed, 18 skipped. [Main CI passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53224365922). [All platform builds passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53224365817). This covers Founder-mediated member recovery. Founder custody and private delivery remain operator responsibilities.
 
 ### 21.9 Bound Editor collaboration login attempt retention
 
