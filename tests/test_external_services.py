@@ -308,3 +308,41 @@ async def test_redis_releases_idle_channels_after_disconnect():
         assert not hub._websockets
     finally:
         await hub.close()
+
+
+@pytest.mark.asyncio
+async def test_redis_limiter_does_not_replay_a_lost_charge(monkeypatch):
+    url = os.getenv("TEST_REDIS_URL")
+    if not url:
+        pytest.skip("TEST_REDIS_URL not configured")
+    from uuid import uuid4
+
+    from fastapi import HTTPException
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    from framework.rate_limit import RedisRateLimiter
+
+    limiter = RedisRateLimiter(url, prefix=f"forge-ci-lost-reply:{uuid4().hex}")
+    parse = limiter.redis.parse_response
+    lost = False
+
+    async def lose_first_reply(connection, command, **kwargs):
+        nonlocal lost
+        reply = await parse(connection, command, **kwargs)
+        if command == "EVAL" and not lost:
+            lost = True
+            await connection.disconnect()
+            raise RedisConnectionError("lost reply after executing script")
+        return reply
+
+    monkeypatch.setattr(limiter.redis, "parse_response", lose_first_reply)
+    try:
+        with pytest.raises(RedisConnectionError, match="lost reply"):
+            await limiter.check("principal", 2, 60)
+        assert await limiter.ping()
+        await limiter.check("principal", 2, 60)
+        with pytest.raises(HTTPException) as denied:
+            await limiter.check("principal", 2, 60)
+        assert denied.value.status_code == 429
+    finally:
+        await limiter.close()

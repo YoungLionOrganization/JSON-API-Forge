@@ -8,4 +8,6 @@ Up to 128 live overflow policies can coexist. An additional policy receives HTTP
 
 By default, a limiter backend error blocks the request. HTTP returns 503 with `Retry-After: 1`. The event WebSocket rejects the handshake or closes an established connection with code 1008 before publishing the message. Setting `rate_limit.fail_open` to true logs the backend failure and continues without enforcing the failed check. Successful quota decisions still apply, including 429 responses. The same policy covers pre-authentication, principal and route or channel limits.
 
+The Redis limiter gives each quota check and readiness ping one second, including connection setup. A lost reply can mean the server has already charged a token. The client does not replay that script. Later checks use the connection pool to reconnect without restarting the application. The next readiness probe reports `rate_limit` as unhealthy if PING fails, even in fail-open mode. A successful PING checks reachability only. Redis persistence determines whether quotas survive a server restart.
+
 Concurrency gates bound in-flight work. Depending on configuration they reject immediately or wait for a short bounded interval, returning 503 when saturated. Rate/concurrency limits protect capacity but cannot compensate for unindexed queries or undersized database pools.

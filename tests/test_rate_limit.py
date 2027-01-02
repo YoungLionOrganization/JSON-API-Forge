@@ -1,11 +1,10 @@
 import asyncio
-import sys
-import types
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
 
-from framework.rate_limit import MemoryRateLimiter, RedisRateLimiter
+from framework.rate_limit import MemoryRateLimiter, RedisRateLimiter, enforce_rate_limit
 
 
 def test_memory_token_bucket_rejects_over_burst():
@@ -38,12 +37,7 @@ def test_memory_cleanup_and_redis_limiter_lifecycle(monkeypatch):
             self.closed = True
 
     redis = Redis()
-    redis_asyncio = types.ModuleType("redis.asyncio")
-    redis_asyncio.from_url = lambda *_args, **_kwargs: redis
-    redis_package = types.ModuleType("redis")
-    redis_package.asyncio = redis_asyncio
-    monkeypatch.setitem(sys.modules, "redis", redis_package)
-    monkeypatch.setitem(sys.modules, "redis.asyncio", redis_asyncio)
+    monkeypatch.setattr("redis.asyncio.from_url", lambda *_args, **_kwargs: redis)
 
     async def run():
         memory = MemoryRateLimiter(max_buckets=100)
@@ -66,3 +60,49 @@ def test_memory_cleanup_and_redis_limiter_lifecycle(monkeypatch):
         assert redis.closed
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("fail_open", [False, True])
+async def test_redis_limiter_recovery_and_health(monkeypatch, fail_open):
+    from framework.readiness import check_runtime
+
+    monkeypatch.setattr(RedisRateLimiter, "TIMEOUT_SECONDS", 0.05)
+    limiter = RedisRateLimiter("redis://localhost")
+    runtime = SimpleNamespace(
+        config=SimpleNamespace(slug="demo", rate_limit=SimpleNamespace(fail_open=fail_open)),
+        limiter=limiter,
+        registry=None,
+        mongo_registry=None,
+        cache=None,
+        event_hub=None,
+        available=True,
+        error_type=None,
+    )
+    attempts = []
+
+    async def command(*args):
+        attempts.append(state)
+        if state == "disconnect":
+            raise ConnectionError("offline")
+        if state == "timeout":
+            await asyncio.sleep(0.5)
+        return [int(state != "denied"), "0"]
+
+    monkeypatch.setattr(limiter.redis, "eval", command)
+    monkeypatch.setattr(limiter.redis, "ping", command)
+    try:
+        for state in ("ok", "disconnect", "timeout", "reconnected", "denied"):
+            outage = state in ("disconnect", "timeout")
+            if state == "denied" or (outage and not fail_open):
+                with pytest.raises(HTTPException) as exc:
+                    await enforce_rate_limit(runtime, "principal", 1, 60, 1)
+                assert exc.value.status_code == (503 if outage else 429)
+                assert exc.value.headers["Retry-After"] == ("1" if outage else "60")
+            else:
+                await enforce_rate_limit(runtime, "principal", 1, 60, 1)
+            healthy, report = await check_runtime(runtime, detailed=False, semaphore=asyncio.Semaphore(1), timeout=1)
+            assert healthy is not outage
+            assert report["services"]["rate_limit"] == ("error" if outage else "ok")
+            assert attempts.count(state) == 2
+    finally:
+        await limiter.close()

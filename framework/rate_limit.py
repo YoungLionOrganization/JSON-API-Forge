@@ -120,6 +120,7 @@ class MemoryRateLimiter:
 
 
 class RedisRateLimiter:
+    TIMEOUT_SECONDS = 1.0
     LUA = """
     local key = KEYS[1]
     local rate = tonumber(ARGV[1])
@@ -142,8 +143,18 @@ class RedisRateLimiter:
 
     def __init__(self, url: str, *, prefix: str = "json-api-forge:rl"):
         from redis.asyncio import from_url
+        from redis.asyncio.retry import Retry
+        from redis.backoff import NoBackoff
 
-        self.redis = from_url(url, encoding="utf-8", decode_responses=True)
+        # The Lua script may already have charged a token when a reply is lost.
+        self.redis = from_url(
+            url,
+            encoding="utf-8",
+            decode_responses=True,
+            socket_connect_timeout=self.TIMEOUT_SECONDS,
+            socket_timeout=self.TIMEOUT_SECONDS,
+            retry=Retry(NoBackoff(), 0),
+        )
         self.prefix = prefix.rstrip(":")
 
     async def check(
@@ -154,14 +165,14 @@ class RedisRateLimiter:
         digest = sha256(identity.encode()).hexdigest()[:40]
         key = f"{self.prefix}:{digest}"
         ttl = max(2, math.ceil(capacity / rate) + max(1, int(window_seconds)))
-        allowed, tokens = await self.redis.eval(self.LUA, 1, key, rate, capacity, ttl)
+        allowed, tokens = await asyncio.wait_for(self.redis.eval(self.LUA, 1, key, rate, capacity, ttl), timeout=self.TIMEOUT_SECONDS)
         if int(allowed) != 1:
             raise HTTPException(
                 status_code=429, detail="Rate limit exceeded", headers={"Retry-After": str(max(1, math.ceil((1.0 - float(tokens)) / rate)))}
             )
 
     async def ping(self) -> bool:
-        return bool(await self.redis.ping())
+        return bool(await asyncio.wait_for(self.redis.ping(), timeout=self.TIMEOUT_SECONDS))
 
     async def close(self) -> None:
         await self.redis.aclose()
