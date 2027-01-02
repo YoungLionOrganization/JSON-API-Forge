@@ -9,6 +9,7 @@
 class DocumentCodec final {
 public:
     static constexpr qint64 MaxLocalBytes = 16 * 1024 * 1024;
+    static QString mergeDraft(const QString &base, const QString &local, const QString &incoming);
     static bool isLocalDirectory(const QString &path);
     static bool createLocalProject(const QString &workspace, const QString &name,
                                    const std::function<bool(const QDir &, QString &)> &writeFiles, QString &error);

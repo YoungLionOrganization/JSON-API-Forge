@@ -167,6 +167,7 @@ private slots:
     void disconnectRevokesSession();
     void localSaveChecksRevision();
     void localConflictReload();
+    void reviewLocalMerge();
     void localFileChangeNotice();
     void invalidLocalInputPreservesDocument();
     void duplicateMembersKeepOriginalCode();
@@ -372,6 +373,55 @@ void EditorUiTests::localFileChangeNotice()
     QCOMPARE(window.m_codeEditor->toPlainText(), draft);
     window.showWelcome();
     QVERIFY(!notice());
+}
+
+void EditorUiTests::reviewLocalMerge()
+{
+    QTemporaryDir project;
+    QVERIFY(project.isValid());
+    const QString name = QStringLiteral("app.json");
+    const auto path = project.filePath(name);
+    const QByteArray base("{\n\"a\":1,\n\"b\":1\n}");
+    const QByteArray local("{\n\"a\":\"=======\",\n\"b\":1\n}");
+    const QByteArray incoming("{\n\"a\":1,\n\"b\":3\n}");
+    const QByteArray both("{\n\"a\":\"=======\",\n\"b\":3\n}");
+    QVERIFY(DocumentCodec::saveAtomically(path, base, nullptr));
+    MainWindow window(nullptr, false);
+    window.m_currentProjectPath = project.path();
+    window.openLocalDocument(name);
+    window.m_codeEditor->setPlainText(QString::fromUtf8(local));
+    QVERIFY(DocumentCodec::saveAtomically(path, incoming, nullptr));
+    QTimer timer;
+    int reviews = 0;
+    connect(&timer, &QTimer::timeout, &window, [&] {
+        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (!dialog) { return; }
+        if (auto *merge = dialog->findChild<QPushButton *>(QStringLiteral("reviewMerge")); merge && merge->isEnabled()) {
+            merge->click();
+        } else if (auto *apply = dialog->findChild<QPushButton *>(QStringLiteral("applyMerge")); apply && apply->isEnabled()) {
+            if (++reviews == 1) { dialog->reject(); }
+            else { apply->click(); }
+        } else { dialog->reject(); }
+    });
+    timer.start(10);
+    window.saveDocument();
+    QCOMPARE(reviews, 1);
+    QCOMPARE(window.currentEditorBytes(), local);
+    QCOMPARE(window.m_baseBytes, base);
+    window.saveDocument();
+    QCOMPARE(reviews, 2);
+    QCOMPARE(window.currentEditorBytes(), both);
+    QCOMPARE(window.m_baseBytes, incoming);
+    QCOMPARE(window.m_currentSha256, DocumentCodec::sha256(incoming));
+    QVERIFY(window.m_dirty);
+    QByteArray disk;
+    QString error;
+    QVERIFY(DocumentCodec::readLocal(path, disk, error));
+    QCOMPARE(disk, incoming);
+    window.saveDocument();
+    QVERIFY(!window.m_dirty);
+    QVERIFY(DocumentCodec::readLocal(path, disk, error));
+    QCOMPARE(disk, both);
 }
 
 void EditorUiTests::localConflictReload()

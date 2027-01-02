@@ -63,6 +63,48 @@ qsizetype duplicateMemberOffset(const QByteArray &bytes)
 }
 } // namespace
 
+QString DocumentCodec::mergeDraft(const QString &base, const QString &local, const QString &incoming)
+{
+    if (base == local) { return incoming; }
+    if (base == incoming || local == incoming) { return local; }
+
+    // Treat each side as one changed span. Ambiguous alignments stay visible for manual review.
+    const auto lines = base.split(u'\n');
+    struct Edit {
+        qsizetype start;
+        qsizetype end;
+        QStringList replacement;
+    };
+    const auto edit = [&lines](const QString &text) {
+        const auto other = text.split(u'\n');
+        const auto common = qMin(lines.size(), other.size());
+        qsizetype start = 0;
+        while (start < common && lines.at(start) == other.at(start)) { ++start; }
+        qsizetype suffix = 0;
+        while (suffix < common - start && lines.at(lines.size() - suffix - 1) == other.at(other.size() - suffix - 1)) {
+            ++suffix;
+        }
+        return Edit{start, lines.size() - suffix, other.mid(start, other.size() - start - suffix)};
+    };
+    const auto left = edit(local);
+    const auto right = edit(incoming);
+    const auto &first = left.start < right.start ? left : right;
+    const auto &last = left.start < right.start ? right : left;
+    auto draft = lines.mid(0, first.start);
+    if (first.start != last.start && first.end <= last.start) {
+        draft << first.replacement << lines.mid(first.end, last.start - first.end) << last.replacement << lines.mid(last.end);
+    } else {
+        const auto end = qMax(left.end, right.end);
+        const auto variant = [&](const Edit &change) {
+            return lines.mid(first.start, change.start - first.start)
+                   + change.replacement + lines.mid(change.end, end - change.end);
+        };
+        draft << QStringLiteral("<<<<<<< LOCAL") << variant(left) << QStringLiteral("=======")
+              << variant(right) << QStringLiteral(">>>>>>> INCOMING") << lines.mid(end);
+    }
+    return draft.join(u'\n');
+}
+
 bool DocumentCodec::isLocalDirectory(const QString &path)
 {
     const QFileInfo info(path);

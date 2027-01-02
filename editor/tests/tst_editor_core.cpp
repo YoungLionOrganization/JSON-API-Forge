@@ -58,6 +58,7 @@ private slots:
     void localDocumentByteBoundary();
     void linkedDocumentParent();
     void conditionalLocalSave();
+    void mergeDraft();
     void projectPublication();
     void atomicSaveAndDigest();
     void serverUrlPolicy();
@@ -317,6 +318,26 @@ void EditorCoreTests::projectPublication()
     QCOMPARE(error, QStringLiteral("translated"));
     QVERIFY(!DocumentCodec::createLocalProject(workspace.path(), QStringLiteral("../other"), write, error));
     QVERIFY(!wroteManifest);
+}
+
+void EditorCoreTests::mergeDraft()
+{
+    const auto base = QStringLiteral("a\nb\nc\n");
+    const auto left = QStringLiteral("A\nb\nc\n");
+    const auto right = QStringLiteral("a\nb\nC\n");
+    const auto both = QStringLiteral("A\nb\nC\n");
+    QCOMPARE(DocumentCodec::mergeDraft(base, left, right), both);
+    QCOMPARE(DocumentCodec::mergeDraft(base, right, left), both);
+    QCOMPARE(DocumentCodec::mergeDraft(base, base, right), right);
+    QCOMPARE(DocumentCodec::mergeDraft(base, left, base), left);
+    QCOMPARE(DocumentCodec::mergeDraft(base, left, left), left);
+    QCOMPARE(DocumentCodec::mergeDraft(base, QStringLiteral("b\nc\n"), QStringLiteral("a\nb\nx\nc\n")),
+             QStringLiteral("b\nx\nc\n"));
+    const auto overlap = DocumentCodec::mergeDraft(base, left, QStringLiteral("X\nb\nc\n"));
+    QCOMPARE(overlap, QStringLiteral("<<<<<<< LOCAL\nA\n=======\nX\n>>>>>>> INCOMING\nb\nc\n"));
+    const auto insert = DocumentCodec::mergeDraft(base, QStringLiteral("x\n") + base, QStringLiteral("y\n") + base);
+    QVERIFY(insert.startsWith(QStringLiteral("<<<<<<< LOCAL\nx\n=======\ny\n>>>>>>> INCOMING\n")));
+    QVERIFY(insert.endsWith(base));
 }
 
 void EditorCoreTests::conditionalLocalSave()

@@ -91,6 +91,7 @@ private:
     void showApiErrorDialog(const QString &operation, int statusCode, const QString &message,
                             const QString &category, const QString &technicalDetails,
                             bool offerReconnect = false);
+    bool reviewMerge(const QByteArray &incoming);
     void showSaveConflict(const QJsonObject &serverDocument);
     void animateWorkspace(QWidget *widget);
     void showWelcome();

@@ -1037,9 +1037,19 @@ void MainWindow::saveDocument()
         reload->setObjectName(QStringLiteral("reloadLocalDocument"));
         const QFileInfo file(target);
         reload->setEnabled(m_currentSha256 != QStringLiteral("new") && file.isFile() && !file.isSymLink());
+        auto *merge = dialog.addButton(tr("Merge…"), QMessageBox::ActionRole);
+        merge->setObjectName(QStringLiteral("reviewMerge"));
+        merge->setEnabled(reload->isEnabled());
         dialog.setDefaultButton(QMessageBox::Cancel);
         dialog.exec();
-        if (dialog.clickedButton() == reload) {
+        if (dialog.clickedButton() == merge) {
+            QByteArray incoming;
+            if (!DocumentCodec::isLocalDirectory(m_currentProjectPath) || !DocumentCodec::readLocal(target, incoming, error)) {
+                QMessageBox::warning(this, tr("Cannot merge"), tr("The document could not be read safely."));
+                return;
+            }
+            reviewMerge(incoming);
+        } else if (dialog.clickedButton() == reload) {
             const auto answer = QMessageBox::warning(this, tr("Reload from disk"),
                 tr("Discard unsaved edits to %1 and load the current file from disk?").arg(m_currentDocument),
                 QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel);
@@ -1803,6 +1813,86 @@ void MainWindow::showApiErrorDialog(const QString &operation, int statusCode,
     } else if (reconnect != nullptr && box.clickedButton() == reconnect) {
         QTimer::singleShot(0, this, &MainWindow::connectToServer);
     }
+}
+
+bool MainWindow::reviewMerge(const QByteArray &incoming)
+{
+    const auto local = currentEditorBytes();
+    const auto base = m_baseBytes;
+    const auto project = m_currentProject;
+    const auto path = m_currentDocument;
+    const auto revision = m_currentSha256;
+    const auto generation = m_editGeneration;
+    const auto bounded = [](const QByteArray &bytes) {
+        return bytes.size() <= 256 * 1024 && bytes.count('\n') < 4096;
+    };
+    if (!bounded(base) || !bounded(local) || !bounded(incoming) || DocumentCodec::sha256(base) != revision) {
+        QMessageBox::warning(this, tr("Cannot merge"),
+            tr("Merge requires a verified base and at most 256 KiB and 4096 lines per revision. Save a copy to compare externally."));
+        return false;
+    }
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Review three-way merge"));
+    ForgeEditorUi::resizeToFit(&dialog, QSize(1100, 760));
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *sources = new QSplitter(Qt::Horizontal, &dialog);
+    const auto source = [sources](const QString &label, const QByteArray &content) {
+        auto *panel = new QWidget(sources);
+        auto *column = new QVBoxLayout(panel);
+        column->addWidget(new QLabel(label, panel));
+        auto *text = new QPlainTextEdit(panel);
+        text->setReadOnly(true);
+        text->setLineWrapMode(QPlainTextEdit::NoWrap);
+        text->setPlainText(QString::fromUtf8(content));
+        column->addWidget(text);
+        return text->toPlainText();
+    };
+    const auto original = source(tr("Base"), base);
+    const auto working = source(tr("Your edits"), local);
+    const auto latest = source(m_remoteMode ? tr("Server") : tr("Disk"), incoming);
+    layout->addWidget(sources, 1);
+    auto *notice = new QLabel(&dialog);
+    notice->setWordWrap(true);
+    layout->addWidget(notice);
+    auto *result = new QPlainTextEdit(&dialog);
+    result->setObjectName(QStringLiteral("mergeDraft"));
+    result->setLineWrapMode(QPlainTextEdit::NoWrap);
+    result->setPlainText(DocumentCodec::mergeDraft(original, working, latest));
+    layout->addWidget(result, 1);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, &dialog);
+    auto *apply = buttons->addButton(tr("Use draft in Code"), QDialogButtonBox::AcceptRole);
+    apply->setObjectName(QStringLiteral("applyMerge"));
+    apply->setAutoDefault(false);
+    layout->addWidget(buttons);
+    const auto check = [result, notice, apply] {
+        const auto draft = result->toPlainText();
+        static const QRegularExpression markers(QStringLiteral("^(<<<<<<< LOCAL|=======|>>>>>>> INCOMING)$"),
+                                                QRegularExpression::MultilineOption);
+        const bool unresolved = draft.contains(markers);
+        apply->setEnabled(!unresolved);
+        notice->setText(unresolved ? tr("Overlapping edits. Resolve the marked section below and remove all conflict markers.")
+                                   : tr("Review the draft below. Applying it leaves the document unsaved."));
+    };
+    connect(result, &QPlainTextEdit::textChanged, &dialog, check);
+    check();
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    if (dialog.exec() != QDialog::Accepted || !apply->isEnabled()) { return false; }
+    if (project != m_currentProject || path != m_currentDocument || generation != m_editGeneration || revision != m_currentSha256) {
+        showStatusMessage(tr("The open document changed during review. Merge cancelled."), 8000);
+        return false;
+    }
+    m_baseBytes = incoming;
+    m_currentSha256 = DocumentCodec::sha256(incoming);
+    watchLocalDocument();
+    showCodeMode();
+    m_visualDesigner->resetHistory();
+    m_codeEditor->selectAll();
+    m_codeEditor->insertPlainText(result->toPlainText());
+    setDirty(true);
+    showStatusMessage(tr("Merge applied to Code. Review and save explicitly."), 8000);
+    return true;
 }
 
 void MainWindow::showSaveConflict(const QJsonObject &serverDocument)
