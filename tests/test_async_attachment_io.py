@@ -283,13 +283,25 @@ async def test_cancellation_during_sync_reports_published_bytes(tmp_path, monkey
             await task
         assert task.cancelled()
     assert list(tmp_path.iterdir()) == [target]
+    outcome = sdk.ForgeAttachmentCommittedOnCancel.from_cancellation(error.value)
     if sync_fails and not directory_sync:
         assert target.read_bytes() == b"old"
-        assert not getattr(error.value, "committed", False)
+        assert outcome is None
     else:
         assert target.read_bytes() == b"new"
-        assert isinstance(error.value, sdk.ForgeAttachmentCommittedOnCancel)
-        assert error.value.destination == target.resolve()
-        assert error.value.committed
-        assert str(tmp_path) not in str(error.value)
-        assert isinstance(error.value.__cause__, sdk.ForgeAttachmentDurabilityError) == sync_fails
+        assert outcome is not None
+        assert outcome.destination == target.resolve()
+        assert outcome.committed
+        assert str(tmp_path) not in str(outcome)
+        assert isinstance(outcome.__cause__, sdk.ForgeAttachmentDurabilityError) == sync_fails
+
+
+def test_published_download_cancellation_is_preserved_across_task_boundary(tmp_path):
+    from json_api_forge import ForgeAttachmentCommittedOnCancel
+
+    published = ForgeAttachmentCommittedOnCancel(tmp_path / "attachment")
+    wrapped = asyncio.CancelledError()
+    wrapped.__context__ = published
+    assert ForgeAttachmentCommittedOnCancel.from_cancellation(published) is published
+    assert ForgeAttachmentCommittedOnCancel.from_cancellation(wrapped) is published
+    assert ForgeAttachmentCommittedOnCancel.from_cancellation(asyncio.CancelledError()) is None

@@ -50,6 +50,15 @@ class ForgeAttachmentCommittedOnCancel(asyncio.CancelledError):
         super().__init__("Attachment committed during cancellation. Inspect the destination before retrying.")
         self.destination = destination
 
+    @classmethod
+    def from_cancellation(cls, error: asyncio.CancelledError) -> ForgeAttachmentCommittedOnCancel | None:
+        """Read the outcome from a directly awaited download or its task."""
+        if isinstance(error, cls):
+            return error
+        # Python 3.10 wraps a task's original cancellation in a fresh one.
+        original = error.__context__
+        return original if isinstance(original, cls) else None
+
 
 class ForgePaginationLimit(ForgeError):
     """Traversal stopped at a page boundary. Keep resume parameters private."""
