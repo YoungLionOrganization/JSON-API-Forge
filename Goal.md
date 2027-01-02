@@ -13,12 +13,12 @@ Apply each case to both synchronous and asynchronous clients.
 
 ## Next attachment checks
 
-For 21.1, 21.5–21.7 and [#119](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/119),
-measure peak memory while streaming a large attachment to a private
-temporary file. Compare byte counts and trusted server digest metadata when
-available. Cancel before and after publication and inspect the destination,
-temporary files and returned outcome. Keep the existing no-overwrite,
-parent identity and durability tests in the same run.
+The [21.1 and 21.7 results](ARCHITECTURE.md#211-stream-to-private-temporary-file)
+cover streaming and a caller-provided digest. For 21.5, trace the server
+metadata from upload to download and confirm which fields bind the bytes
+to the selected attachment. For 21.6, interrupt the worker during sync
+and immediately after publication. Check the destination, remaining
+temporary files and the outcome observed by the caller.
 
 Run `python -m pytest -q tests/test_download_destination.py tests/test_async_attachment_io.py tests/test_response_budget.py`.
 Include `tests/test_streaming_get.py` for the incremental memory check.

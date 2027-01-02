@@ -1552,7 +1552,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 ### 21.1 Stream to private temporary file
 
-**Implementation / acceptance:** Count bytes and optional digest while streaming, no full response in RAM for large approved download, close stream on cancellation.
+**Implementation / acceptance:** Count bytes and optional digest while streaming, no full response in RAM for large approved download, close stream on cancellation. **Verification evidence:** At `d47627802a808936a475d5f8f736eea54a567d38` on Linux CPython 3.12.14, `python -m pytest -q tests/test_streaming_get.py` covered sync and async downloads in `json_api_forge/control_plane.py`. A digest mismatch preserved the previous destination. Cancelling an in-progress read removed private staging. Both installed clients wrote a 32 MiB loopback response with the expected byte count and SHA-256 on HTTPX 0.28.0 and 0.29.0. These were caller-supplied expectations. See 21.5 for the separate server metadata contract.
 
 ### 21.2 Confine destination identity
 
@@ -1592,7 +1592,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-libr
 - Cover sync/async parity where applicable and document compatibility implications.
 - Add focused regression tests and pass SDK CI; keep the PR independently reviewable.
 
-Static review: confirm behavior before implementation. Priority is an engineering impact estimate, not CVSS.
+**Verification evidence:** At `d47627802a808936a475d5f8f736eea54a567d38` on Linux CPython 3.12.14, `python -m pytest -q tests/test_streaming_get.py` verified both context managers in `json_api_forge/client.py`, including byte overflow, mismatch, early exit and cancellation. In separate installed-wheel processes with a threaded loopback HTTP server, a 32 MiB download increased Linux ru_maxrss by 688 KiB sync and 8448–8516 KiB async across HTTPX 0.28.0 and 0.29.0. This includes the fixture server and measures peak growth from before the request, not a portable memory cap. Full suite 733 passed and 4 skipped. [SDK CI passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53223492722).
 
 ### 21.8 Make attachment overwrite policy explicit
 
