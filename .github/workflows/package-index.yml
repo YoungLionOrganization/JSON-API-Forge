@@ -1,0 +1,26 @@
+name: Index published packages
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing public stable release tag
+        required: true
+        type: string
+      publish:
+        description: Publish metadata to YoungLion R2 (unchecked = validate only)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  index:
+    if: github.event_name != 'release' || !github.event.release.prerelease
+    uses: YoungLionOrganization/github-release-template/.github/workflows/package-index.yml@417e021ada26ddcbb3cde998b03ba9d364442b56
+    with:
+      tag: ${{ github.event.release.tag_name || inputs.tag }}
+      publish: ${{ github.event_name == 'release' && vars.PACKAGE_INDEX_ENABLED == 'true' || inputs.publish == true }}
+    secrets:
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
