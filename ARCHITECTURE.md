@@ -1404,7 +1404,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-libr
 - Cover sync/async parity where applicable and document compatibility implications.
 - Add focused regression tests and pass SDK CI; keep the PR independently reviewable.
 
-Static review: confirm behavior before implementation. Priority is an engineering impact estimate, not CVSS.
+**Verification evidence:** At `1a6f54e8372b94d55c4aac8f5410a89da896fe8b` on Debian 13 with Python 3.12.14, two async clients submitted different bytes for the same base against main `2461e857c8dd8b5d630f3c885d7c058229644884` via `PYTHONPATH=/workspace/JSON-API-Forge python -m pytest -q contract-tests/test_against_main.py`. Exactly one succeeded and the stored bytes matched the winner. The other raised ForgeDocumentConflict. Sync and async tests in tests/test_python_control_plane.py also cover legacy replies with no current revision. Always refetch before merging. [SDK build](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53260234289) and [CodeQL](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53260234243) passed.
 
 ### 17.8 Add capability-aware control-plane operation preflight
 
@@ -1568,7 +1568,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 ### 21.5 Verify server integrity metadata
 
-**Implementation / acceptance:** Expected digest/length only if server provides trusted contract, mismatch rejects before publish; no fabricated authenticity from checksum alone.
+**Implementation / acceptance:** Expected digest/length only if server provides trusted contract, mismatch rejects before publish; no fabricated authenticity from checksum alone. **Verification evidence:** At `1a6f54e8372b94d55c4aac8f5410a89da896fe8b` on Debian 13 with Python 3.12.14, the attachment contract against main `2461e857c8dd8b5d630f3c885d7c058229644884` via `PYTHONPATH=/workspace/JSON-API-Forge python -m pytest -q contract-tests/test_against_main.py` matched the selected attachment ID and upload digest to list metadata and downloaded the UTF-8 bytes using its size and SHA-256. This assumes a trusted metadata source. A matching checksum alone cannot authenticate the sender.
 
 ### 21.6 Qualify async cancellation and cleanup
 
@@ -1672,7 +1672,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/python-libr
 - Cover sync/async parity where applicable and document compatibility implications.
 - Add focused regression tests and pass SDK CI; keep the PR independently reviewable.
 
-Static review: confirm behavior before implementation. Priority is an engineering impact estimate, not CVSS.
+**Verification evidence:** At `1a6f54e8372b94d55c4aac8f5410a89da896fe8b` on Debian 13 with Python 3.12.14, `python -m pytest -q --cov=json_api_forge` passed 747 tests with 4 skipped. Sync and async tests in tests/test_streaming_get.py cover excess and truncated bytes without relying on Content-Length. ForgeIntegrityError left the old destination intact. The installed wheel passed 732 tests each with HTTPX 0.28.0 and 0.29.0. [SDK build](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53260234289) and [CodeQL](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53260234243) passed.
 
 ## 22.0 DDM adapter type fidelity and conversion budgets
 

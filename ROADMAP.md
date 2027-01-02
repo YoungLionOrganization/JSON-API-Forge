@@ -238,7 +238,7 @@ Dependencies: 1–6→7; 7→14/15; 5/6→9–11; 12→13→14→15; 3/4/6/7→1
   - [ ] 17.4 Validate project command semantics — [Architecture L1377–L1379](ARCHITECTURE.md#L1377-L1379)
   - [ ] 17.5 Handle disabled features — [Architecture L1381–L1383](ARCHITECTURE.md#L1381-L1383)
   - [ ] 17.6 Test real server compatibility — [Architecture L1385–L1387](ARCHITECTURE.md#L1385-L1387)
-  - [ ] 17.7 Expose conditional document save conflicts as typed errors — [#129](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/129) — [Architecture L1389–L1407](ARCHITECTURE.md#L1389-L1407)
+  - [x] 17.7 Expose conditional document save conflicts as typed errors — [#129](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/129) — [Architecture L1389–L1407](ARCHITECTURE.md#L1389-L1407)
   - [ ] 17.8 Add capability-aware control-plane operation preflight — [#134](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/134) — [Architecture L1409–L1427](ARCHITECTURE.md#L1409-L1427)
 
 ### 18. Control-plane identity roles membership and audit (P0)
@@ -279,13 +279,13 @@ Dependencies: 1–6→7; 7→14/15; 5/6→9–11; 12→13→14→15; 3/4/6/7→1
   - [ ] 21.2 Confine destination identity — [Architecture L1557–L1559](ARCHITECTURE.md#L1557-L1559)
   - [ ] 21.3 Make overwrite explicit — [Architecture L1561–L1563](ARCHITECTURE.md#L1561-L1563)
   - [x] 21.4 Distinguish atomic visibility from durability — [Architecture L1565–L1567](ARCHITECTURE.md#L1565-L1567)
-  - [ ] 21.5 Verify server integrity metadata — [Architecture L1569–L1571](ARCHITECTURE.md#L1569-L1571)
+  - [x] 21.5 Verify server integrity metadata — [Architecture L1569–L1571](ARCHITECTURE.md#L1569-L1571)
   - [ ] 21.6 Qualify async cancellation and cleanup — [Architecture L1573–L1575](ARCHITECTURE.md#L1573-L1575)
   - [x] 21.7 Support memory-bounded streaming downloads — [#119](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/119) — [Architecture L1577–L1595](ARCHITECTURE.md#L1577-L1595)
   - [x] 21.8 Make attachment overwrite policy explicit — [#125](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/125) — [Architecture L1597–L1615](ARCHITECTURE.md#L1597-L1615)
   - [x] 21.9 Distinguish post-commit attachment durability failures — [#126](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/126) — [Architecture L1617–L1635](ARCHITECTURE.md#L1617-L1635)
   - [x] 21.10 Support attachment destination identity confinement — [#127](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/127) — [Architecture L1637–L1655](ARCHITECTURE.md#L1637-L1655)
-  - [ ] 21.11 Add attachment integrity contract for downloads — [#128](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/128) — [Architecture L1657–L1675](ARCHITECTURE.md#L1657-L1675)
+  - [x] 21.11 Add attachment integrity contract for downloads — [#128](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/128) — [Architecture L1657–L1675](ARCHITECTURE.md#L1657-L1675)
 
 ### 22. DDM adapter type fidelity and conversion budgets (P1)
 

@@ -13,10 +13,9 @@ Apply each case to both synchronous and asynchronous clients.
 
 ## Next attachment checks
 
-The [21.1 and 21.7 results](ARCHITECTURE.md#211-stream-to-private-temporary-file)
-cover streaming and a caller-provided digest. For 21.5, trace the server
-metadata from upload to download and confirm which fields bind the bytes
-to the selected attachment. For 21.6, interrupt the worker during sync
+Repeat the [metadata contract](ARCHITECTURE.md#215-verify-server-integrity-metadata)
+when attachment listings change. Keep the selected ID, size and digest
+together. For 21.6, interrupt the worker during sync
 and immediately after publication. Check the destination, remaining
 temporary files and the outcome observed by the caller.
 
