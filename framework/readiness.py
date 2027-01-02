@@ -9,6 +9,7 @@ from sqlalchemy import text
 
 
 async def check_runtime(runtime, *, detailed: bool, semaphore: asyncio.Semaphore, timeout: float):
+    """Return routing eligibility separately from the full dependency health report."""
     databases, mongo, shared = {}, {}, {}
     probes = []
 
@@ -34,15 +35,25 @@ async def check_runtime(runtime, *, detailed: bool, semaphore: asyncio.Semaphore
     if runtime.mongo_registry:
         for alias, client in runtime.mongo_registry.clients.items():
             probes.append(probe(mongo, alias, lambda client=client: client.admin.command("ping")))
-    for name, service in (("cache", runtime.cache), ("rate_limit", runtime.limiter), ("realtime", runtime.event_hub)):
+    protection = getattr(getattr(runtime, "config", None), "protection", None)
+    optional = {"cache", "realtime"}.intersection(getattr(protection, "readiness_optional_services", ()))
+    services = {"cache": runtime.cache, "rate_limit": runtime.limiter, "realtime": runtime.event_hub}
+    # Queue required checks first when this project has more probes than slots.
+    for name in sorted(services, key=lambda service_name: service_name in optional):
+        service = services[name]
         if service is not None:
             probes.append(probe(shared, name, service.ping))
     await asyncio.gather(*probes)
-    healthy = runtime.available and all(value == "ok" for target in (databases, mongo, shared) for value in target.values())
+    required_ok = runtime.available and all(value == "ok" for target in (databases, mongo) for value in target.values())
+    failed = {name for name, value in shared.items() if value != "ok"}
+    routable = required_ok and not (failed - optional)
+    healthy = required_ok and not failed
     result = {"status": "ok" if healthy else "degraded", "databases": databases, "mongo": mongo, "services": shared}
+    if optional:
+        result["optional_services"] = sorted(optional)
     if runtime.error_type:
         result["error_type"] = runtime.error_type
-    return healthy, result
+    return routable, result
 
 
 class ReadinessProbes:

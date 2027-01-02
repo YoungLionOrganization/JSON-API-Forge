@@ -168,6 +168,7 @@ class RateLimitConfig(ForgeModel):
 
 
 class ProtectionConfig(ForgeModel):
+    readiness_optional_services: list[Literal["cache", "realtime"]] = Field(default_factory=list)
     max_request_body_bytes: int = Field(default=8 * 1024 * 1024, ge=1024)
     trusted_proxy_cidrs: list[str] = Field(default_factory=list)
     max_concurrent_requests: int = Field(default=1000, ge=1)

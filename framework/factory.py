@@ -420,17 +420,19 @@ def create_app(*, apps_dir: Path | str | None = None, _configuration=None, _reus
     async def ready(request: Request):
         detailed = _operator_authorized(request)
         checks = {}
-        all_ok = bool(runtimes) and not config_issues
+        routable = bool(runtimes) and not config_issues
+        healthy = routable
         results = await app.state.readiness.get()
         for slug, (project_ok, result) in zip(runtimes, results, strict=True):
-            all_ok = all_ok and project_ok
+            routable = routable and project_ok
+            healthy = healthy and result["status"] == "ok"
             if detailed:
                 checks[slug] = result
-        payload = {"status": "ready" if all_ok else "degraded"}
+        payload = {"status": "ready" if healthy else "degraded"}
         if detailed:
             payload["projects"] = checks
             payload["configuration_errors"] = config_issues
-        if not all_ok:
+        if not routable:
             return JSONResponse(status_code=503, content=payload)
         return payload
 

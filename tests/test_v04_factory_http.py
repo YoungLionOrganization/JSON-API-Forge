@@ -343,3 +343,47 @@ async def test_readiness_shares_probes_but_not_operator_details(monkeypatch):
             clock[0] += 1
             assert (await client.get("/ready")).json() == {"status": "ready"}
             assert calls == 2
+
+
+def test_optional_cache_degrades_without_withdrawing_healthy_routes(monkeypatch):
+    project = _project(protection={"readiness_optional_services": ["cache"]})
+    factory, _ = _install(monkeypatch, project)
+    monkeypatch.setattr(factory.settings, "readiness_cache_seconds", 0)
+    operator = {"Authorization": "Bearer operator-secret"}
+
+    async def unavailable():
+        raise ConnectionError("private cache endpoint")
+
+    with TestClient(factory.create_app(apps_dir="unused"), base_url="https://api.example") as client:
+        runtime = FakeManager.last.runtimes["p"]
+        original = runtime.cache.ping
+        runtime.cache.ping = unavailable
+        public = client.get("/ready")
+        assert public.status_code == 200 and public.json() == {"status": "degraded"}
+        assert client.get("/api/p/v1/probe", headers={"X-API-Key": "good"}).status_code == 200
+        detail = client.get("/ready", headers=operator)
+        report = detail.json()["projects"]["p"]
+        assert report["optional_services"] == ["cache"]
+        assert report["status"] == "degraded" and report["services"]["cache"] == "error:ConnectionError"
+        assert "private cache endpoint" not in detail.text
+        runtime.event_hub.ping = unavailable
+        assert client.get("/ready").status_code == 503
+        runtime.event_hub.ping = original
+
+        db = runtime.registry.engines["primary"]
+        db.fail = True
+        assert client.get("/ready").status_code == 503
+        runtime.cache.ping = original
+        assert client.get("/ready").status_code == 503
+        assert client.get("/health").status_code == 200
+        db.fail = False
+        assert client.get("/ready").json() == {"status": "ready"}
+
+
+def test_readiness_policy_cannot_exempt_required_backends():
+    import pytest
+    from pydantic import ValidationError
+
+    for name in ("primary", "mongo", "rate_limit", "unknown"):
+        with pytest.raises(ValidationError):
+            _project(protection={"readiness_optional_services": [name]})

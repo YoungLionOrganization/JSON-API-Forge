@@ -1470,6 +1470,17 @@
     "ProtectionConfig": {
       "additionalProperties": false,
       "properties": {
+        "readiness_optional_services": {
+          "items": {
+            "enum": [
+              "cache",
+              "realtime"
+            ],
+            "type": "string"
+          },
+          "title": "Readiness Optional Services",
+          "type": "array"
+        },
         "max_request_body_bytes": {
           "default": 8388608,
           "minimum": 1024,
