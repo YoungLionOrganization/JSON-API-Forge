@@ -229,8 +229,8 @@ Dependencies: 1→2→4; 5/6/11→7/9; 3 before mutation replay; 10/11/14/15 bef
   - [ ] 17.5 Separate event from transaction commit — [Architecture L1079–L1081](ARCHITECTURE.md#L1079-L1081)
   - [ ] 17.6 Test fanout under load — [Architecture L1083–L1085](ARCHITECTURE.md#L1083-L1085)
   - [ ] 17.7 Expose realtime delivery gaps to clients — [#64](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/64) — [Architecture L1087–L1105](ARCHITECTURE.md#L1087-L1105)
-  - [ ] 17.8 Retire unused Redis event listeners — [#65](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/65) — [Architecture L1107–L1125](ARCHITECTURE.md#L1107-L1125)
-  - [ ] 17.9 Bound realtime transport send duration — [#66](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/66) — [Architecture L1127–L1145](ARCHITECTURE.md#L1127-L1145)
+  - [x] 17.8 Retire unused Redis event listeners — [#65](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/65) — [Architecture L1107–L1125](ARCHITECTURE.md#L1107-L1125)
+  - [x] 17.9 Bound realtime transport send duration — [#66](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/66) — [Architecture L1127–L1145](ARCHITECTURE.md#L1127-L1145)
 
 ### 18. Media upload storage and consistency (P0)
 
@@ -289,7 +289,7 @@ Dependencies: 1→2→4; 5/6/11→7/9; 3 before mutation replay; 10/11/14/15 bef
   - [ ] 22.4 Stage attachment upload and download — [Architecture L1411–L1413](ARCHITECTURE.md#L1411-L1413)
   - [ ] 22.5 Define invitation lifecycle — [Architecture L1415–L1417](ARCHITECTURE.md#L1415-L1417)
   - [ ] 22.6 Test concurrent membership and history — [Architecture L1419–L1421](ARCHITECTURE.md#L1419-L1421)
-  - [ ] 22.7 Add stable collaboration message pagination — [#81](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/81) — [Architecture L1423–L1441](ARCHITECTURE.md#L1423-L1441)
+  - [x] 22.7 Add stable collaboration message pagination — [#81](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/81) — [Architecture L1423–L1441](ARCHITECTURE.md#L1423-L1441)
   - [ ] 22.8 Enforce collaboration storage retention lifecycle — [#82](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/82) — [Architecture L1443–L1461](ARCHITECTURE.md#L1443-L1461)
 
 ### 23. Voice video call signaling and privacy (P1)
@@ -312,7 +312,7 @@ Dependencies: 1→2→4; 5/6/11→7/9; 3 before mutation replay; 10/11/14/15 bef
   - [ ] 24.4 Expose latency and error metrics — [Architecture L1535–L1537](ARCHITECTURE.md#L1535-L1537)
   - [ ] 24.5 Qualify health probe isolation — [Architecture L1539–L1541](ARCHITECTURE.md#L1539-L1541)
   - [ ] 24.6 Document observability deployment — [Architecture L1543–L1545](ARCHITECTURE.md#L1543-L1545)
-  - [ ] 24.7 Avoid readiness probe amplification — [#50](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/50) — [Architecture L1547–L1565](ARCHITECTURE.md#L1547-L1565)
+  - [x] 24.7 Avoid readiness probe amplification — [#50](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/50) — [Architecture L1547–L1565](ARCHITECTURE.md#L1547-L1565)
   - [ ] 24.8 Expose dependency-level readiness policy — [#51](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/51) — [Architecture L1567–L1585](ARCHITECTURE.md#L1567-L1585)
   - [ ] 24.9 Add durable audit delivery mode — [#62](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/62) — [Architecture L1587–L1605](ARCHITECTURE.md#L1587-L1605)
   - [ ] 24.10 Implement audit retention and export controls — [#63](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/63) — [Architecture L1607–L1625](ARCHITECTURE.md#L1607-L1625)

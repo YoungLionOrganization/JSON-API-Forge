@@ -1122,7 +1122,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framew
 - Add focused regression coverage and document new behavior.
 - Pass main CI with a reviewable, isolated PR.
 
-Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
+**Verification evidence:** At `e9d66aade085c4df3beaf1d70a8a9478132b0056` (Linux CPython 3.12.14), `python -m pytest -q tests/test_night_resilience.py` passed as part of a 54-test selection. In `framework/events.py`, the shared Redis listener survived one socket closing and retired on last disconnect or failure. These local tests use fakes. The [live Redis 8 job](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53222245555/job/164815437418) ran `pytest -q` with TEST_REDIS_URL on Python 3.13 (507 passed, 10 skipped). Its `tests/test_external_services.py` fixture connects and disconnects 20 distinct channels and checks that Redis subscriptions, listener state and sockets return to baseline. This does not promise durable replay. [Main CI passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53222245555).
 
 ### 17.9 Bound realtime transport send duration
 
@@ -1142,7 +1142,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framew
 - Add focused regression coverage and document new behavior.
 - Pass main CI with a reviewable, isolated PR.
 
-Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
+**Verification evidence:** At `e9d66aade085c4df3beaf1d70a8a9478132b0056` (Linux CPython 3.12.14), `python -m pytest -q tests/test_event_timeout.py` passed as part of a 54-test selection. With a 20 ms send budget in `framework/events.py`, a simulated nonreading socket stopped sending and requested close code 1013, including when the close handshake stalled. The single slot accepted a replacement within the one-second test bound. See `docs/33-Realtime-Delivery-and-Backpressure.md`. The ASGI transport must honor cancellation. [Main CI passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53222245555).
 
 ## 18.0 Media upload storage and consistency
 
@@ -1438,7 +1438,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framew
 - Add focused regression coverage and document new behavior.
 - Pass main CI with a reviewable, isolated PR.
 
-Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
+**Verification evidence:** At `e9d66aade085c4df3beaf1d70a8a9478132b0056` (Linux CPython 3.12.14), `python -m pytest -q tests/test_v050_editor_collaboration.py` passed as part of a 54-test selection. The SQLite history test traversed 13 equal-timestamp messages in five pages with no duplicates or gaps. `framework/editor_identity.py:list_messages` and `framework/editor_api.py` rejected cross-room cursors with 410 and mixed cursor/before with 422. Legacy timestamp filtering remained available. See `docs/42-Editor-Control-Plane.md`. Concurrent backfills are outside this fixture. [Main CI passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53222245555).
 
 ### 22.8 Enforce collaboration storage retention lifecycle
 
@@ -1562,7 +1562,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framew
 - Add regression tests and document behavior/configuration where applicable.
 - Keep unrelated changes out of the PR; run component CI.
 
-This is a static-review finding; reproduce and confirm scope before changing behavior. Do not treat the priority as a verified CVSS rating.
+**Verification evidence:** At `e9d66aade085c4df3beaf1d70a8a9478132b0056` (Linux CPython 3.12.14), `python -m pytest -q tests/test_v04_factory_http.py tests/test_v052_regressions.py` passed as part of a 54-test selection. Twenty concurrent ASGI requests shared one blocked probe in `framework/readiness.py` and completed within the three-second test bound. The failed result was reused until expiry, with details only for operators. A second batch recovered. Three simulated slow dependencies timed out with one active probe at a time and none left running. See `docs/38-Operational-Endpoints-Metrics-and-Readiness.md`. Results are shared within one lifespan only. [Main CI passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53222245555).
 
 ### 24.8 Expose dependency-level readiness policy
 
