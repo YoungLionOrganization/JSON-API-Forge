@@ -105,6 +105,13 @@ class ForgeHTTPError(ForgeError):
         return f"JSON API Forge returned HTTP {self.status_code}: {safe_error_text(self.detail)}{suffix}"
 
 
+@dataclass(slots=True)
+class ForgeDocumentConflict(ForgeHTTPError):
+    """The reviewed document revision is stale. Fetch and compare before saving again."""
+
+    current_sha256: str | None = None
+
+
 class ForgeDuplicateJSONMemberError(ForgeHTTPError):
     """The response contained ambiguous duplicate JSON object members."""
 

@@ -148,6 +148,14 @@ Revoking a session identified as current by this client’s inventory clears its
 
 Call `revoke_all_sessions()` to sign out every device on your account. On HTTP 204 the client clears the credentials it used, preserving any replacement session. For a different account, the Founder can use `revoke_all_sessions(user_id=member_id)`. An explicit ID preserves local credentials because the client cannot infer their owner. Omit the ID for your own account. A subsequent authenticated 401 also clears stale credentials. Check the inventory before retrying an uncertain result because a new login may have occurred.
 
+## Conditional document saves
+
+Both clients raise `ForgeDocumentConflict` (a `ForgeHTTPError` subclass) for a stale document save. Other HTTP 409 errors, including project contention, retain their original type. The SDK sends one PUT and keeps the session. It requests structured conflict details and recognizes the two legacy revision messages.
+
+Keep the original content and your draft. On conflict, call `document(project, path)` again and compare its content with both. Review the merge, then call `save_document(project, path, reviewed_text, latest.data["sha256"])` only after approval. Use `await` for both methods on the async client. A later change may require another review.
+
+The exception's `current_sha256` is an optional observation at conflict time. It can be absent on older servers, after deletion or when read access is restricted. Never substitute it for a fresh read or silently recreate a missing file.
+
 ## Membership revisions
 
 For both control-plane clients, read the target member’s `membership_revision` from `members()` and pass it to `update_member(user_id, memberships, active=active, expected_revision=revision)`. The revision covers membership assignments and active status. HTTP 409 raises `ForgeHTTPError`. Fetch the latest member and reconcile changes before submitting another update. Omitting the revision preserves the unconditional request format used by older servers. If the server does not supply a revision, callers that require conflict detection should decline the update.

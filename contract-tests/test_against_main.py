@@ -13,7 +13,7 @@ from framework.editor_identity import init_editor_identity
 from framework.settings import Settings
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from json_api_forge import AsyncEditorControlPlaneClient, ForgeHTTPError
+from json_api_forge import AsyncEditorControlPlaneClient, ForgeDocumentConflict, ForgeHTTPError
 
 SETUP_TOKEN = "ForgeSetup_7wJ4fE9pQ2mR8yU6nC1xL5vA0sD3kH"
 
@@ -81,6 +81,26 @@ def test_python_sdk_against_main_control_plane(tmp_path: Path) -> None:
                     "SDK Founder",
                 )
                 assert setup.data["profile"]["is_founder"] is True
+                project, path = "Notes", "config/40-resources.json"
+                async with AsyncEditorControlPlaneClient("http://localhost", allow_insecure_http=True, transport=transport) as peer:
+                    await peer.login("sdk-founder", "Granite river orbits seven moons 42!")
+                    base = (await control.document(project, path)).data["sha256"]
+                    assert (await peer.document(project, path)).data["sha256"] == base
+                    drafts = ['{ "resources": [] }\n', '{\n  "resources": []\n}\n']
+                    writes = await asyncio.gather(
+                        control.save_document(project, path, drafts[0], base),
+                        peer.save_document(project, path, drafts[1], base),
+                        return_exceptions=True,
+                    )
+                    conflicts = [i for i, result in enumerate(writes) if isinstance(result, ForgeDocumentConflict)]
+                    assert len(conflicts) == 1
+                    loser = conflicts[0]
+                    winner = 1 - loser
+                    fresh = (await control.document(project, path)).data
+                    assert fresh["content"] == drafts[winner]
+                    assert writes[winner].data["sha256"] == fresh["sha256"]
+                    assert writes[loser].current_sha256 in (None, fresh["sha256"])
+                    await peer.logout()
                 capabilities = (await control.capabilities()).data
                 assert "roles.manage" in capabilities["permission_catalog"]
                 assert capabilities["call_client_revision"] == 2

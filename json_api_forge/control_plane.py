@@ -27,7 +27,7 @@ from .client import (
     _segment,
     _validate_response_budget,
 )
-from .errors import ForgeAttachmentDurabilityError, ForgeHTTPError, ForgeSessionError, ForgeSessionExpired
+from .errors import ForgeAttachmentDurabilityError, ForgeDocumentConflict, ForgeHTTPError, ForgeSessionError, ForgeSessionExpired
 from .models import ForgeResponse, JsonObject
 from .options import TransportOptions
 
@@ -100,6 +100,24 @@ def _control_path(*segments: str) -> str:
 
 def _document_path(project: str, document: str) -> str:
     return f"{_control_path('projects', project, 'documents')}/{_route(document)}"
+
+
+@contextmanager
+def _document_write() -> Iterator[dict[str, str]]:
+    try:
+        yield {"X-Forge-Conflict-Format": "revision-v1"}
+    except ForgeHTTPError as exc:
+        if exc.status_code != 409:
+            raise
+        detail = exc.detail
+        current = None
+        if isinstance(detail, dict) and detail.get("code") == "document_revision_conflict":
+            digest = detail.get("current_sha256")
+            if isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest):
+                current = digest
+        elif detail not in ("Document changed on the server; reload before saving", "Document no longer exists; reload before saving"):
+            raise
+        raise ForgeDocumentConflict(409, "Document revision conflict", exc.request_id, exc.retry_after, current) from None
 
 
 def _copy_response(response: ForgeResponse[Any], data: Any) -> ForgeResponse[Any]:
@@ -672,13 +690,15 @@ class EditorControlPlaneClient(_ControlPlaneBase):
         return _object_response(self._request("GET", _document_path(project, document)))
 
     def save_document(self, project: str, document: str, content: str, expected_sha256: str) -> ForgeResponse[JsonObject]:
-        return _object_response(
-            self._request(
-                "PUT",
-                _document_path(project, document),
-                json_body={"content": content, "expected_sha256": expected_sha256},
+        with _document_write() as headers:
+            return _object_response(
+                self._request(
+                    "PUT",
+                    _document_path(project, document),
+                    extra_headers=headers,
+                    json_body={"content": content, "expected_sha256": expected_sha256},
+                )
             )
-        )
 
     def validate_project(self, project: str) -> ForgeResponse[JsonObject]:
         return _object_response(self._request("POST", _control_path("projects", project, "validate")))
@@ -1028,13 +1048,15 @@ class AsyncEditorControlPlaneClient(_ControlPlaneBase):
         content: str,
         expected_sha256: str,
     ) -> ForgeResponse[JsonObject]:
-        return _object_response(
-            await self._request(
-                "PUT",
-                _document_path(project, document),
-                json_body={"content": content, "expected_sha256": expected_sha256},
+        with _document_write() as headers:
+            return _object_response(
+                await self._request(
+                    "PUT",
+                    _document_path(project, document),
+                    extra_headers=headers,
+                    json_body={"content": content, "expected_sha256": expected_sha256},
+                )
             )
-        )
 
     async def validate_project(self, project: str) -> ForgeResponse[JsonObject]:
         return _object_response(await self._request("POST", _control_path("projects", project, "validate")))

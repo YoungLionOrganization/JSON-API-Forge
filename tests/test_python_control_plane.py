@@ -11,6 +11,7 @@ import pytest
 from json_api_forge import (
     AsyncEditorControlPlaneClient,
     EditorControlPlaneClient,
+    ForgeDocumentConflict,
     ForgeHTTPError,
     ForgeResponse,
     ForgeSessionError,
@@ -672,3 +673,48 @@ async def test_revoke_all_sessions_clears_only_the_revoked_credentials(asynchron
     else:
         with EditorControlPlaneClient("https://forge.test", transport=transport) as client:
             await exercise()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize(
+    "detail, expected",
+    [
+        ({"code": "document_revision_conflict", "current_sha256": "c" * 64}, "c" * 64),
+        ({"code": "document_revision_conflict"}, None),
+        ({"code": "document_revision_conflict", "current_sha256": "sensitive-value"}, None),
+        ("Document changed on the server; reload before saving", None),
+        ("Document no longer exists; reload before saving", None),
+        ("Project is locked", False),
+    ],
+)
+async def test_document_save_conflict_is_scoped_and_never_replayed(asynchronous, detail, expected):
+    requests = []
+
+    def conflict(request):
+        requests.append(request)
+        return httpx.Response(409, json={"detail": detail}, headers={"X-Request-ID": "conflict"})
+
+    args = {"transport": httpx.MockTransport(conflict)}
+    params = ("Notes", "app.json", '{"draft":1}', "a" * 64)
+    if asynchronous:
+        async with AsyncEditorControlPlaneClient("https://forge.test", **args) as client:
+            client.set_session_token(SESSION)
+            with pytest.raises(ForgeHTTPError) as error:
+                await client.save_document(*params)
+            assert client.has_session
+    else:
+        with EditorControlPlaneClient("https://forge.test", **args) as client:
+            client.set_session_token(SESSION)
+            with pytest.raises(ForgeHTTPError) as error:
+                client.save_document(*params)
+            assert client.has_session
+    assert [request.method for request in requests] == ["PUT"]
+    assert requests[0].headers.get("X-Forge-Conflict-Format") == "revision-v1"
+    assert (error.value.status_code, error.value.request_id) == (409, "conflict")
+    if expected is False:
+        assert type(error.value) is ForgeHTTPError
+    else:
+        assert isinstance(error.value, ForgeDocumentConflict)
+        assert error.value.current_sha256 == expected
+        assert "sensitive-value" not in str(error.value)
