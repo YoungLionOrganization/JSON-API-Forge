@@ -280,7 +280,7 @@ Dependencies: 1–6→7; 7→14/15; 5/6→9–11; 12→13→14→15; 3/4/6/7→1
   - [ ] 21.3 Make overwrite explicit — [Architecture L1561–L1563](ARCHITECTURE.md#L1561-L1563)
   - [x] 21.4 Distinguish atomic visibility from durability — [Architecture L1565–L1567](ARCHITECTURE.md#L1565-L1567)
   - [x] 21.5 Verify server integrity metadata — [Architecture L1569–L1571](ARCHITECTURE.md#L1569-L1571)
-  - [ ] 21.6 Qualify async cancellation and cleanup — [Architecture L1573–L1575](ARCHITECTURE.md#L1573-L1575)
+  - [x] 21.6 Qualify async cancellation and cleanup — [Architecture L1573–L1575](ARCHITECTURE.md#L1573-L1575)
   - [x] 21.7 Support memory-bounded streaming downloads — [#119](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/119) — [Architecture L1577–L1595](ARCHITECTURE.md#L1577-L1595)
   - [x] 21.8 Make attachment overwrite policy explicit — [#125](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/125) — [Architecture L1597–L1615](ARCHITECTURE.md#L1597-L1615)
   - [x] 21.9 Distinguish post-commit attachment durability failures — [#126](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/126) — [Architecture L1617–L1635](ARCHITECTURE.md#L1617-L1635)

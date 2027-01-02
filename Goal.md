@@ -15,9 +15,13 @@ Apply each case to both synchronous and asynchronous clients.
 
 Repeat the [metadata contract](ARCHITECTURE.md#215-verify-server-integrity-metadata)
 when attachment listings change. Keep the selected ID, size and digest
-together. For 21.6, interrupt the worker during sync
-and immediately after publication. Check the destination, remaining
-temporary files and the outcome observed by the caller.
+together. Repeat the [cancellation check](ARCHITECTURE.md#216-qualify-async-cancellation-and-cleanup)
+on the oldest supported Python and with both HTTPX versions.
+
+For 21.2 and 21.3, record which platforms can pin the selected directory
+through publication. Check an existing destination and a new file that
+appears after the response starts. Exercise both overwrite policies.
+Document the behavior of symlinks and Windows junctions separately.
 
 Run `python -m pytest -q tests/test_download_destination.py tests/test_async_attachment_io.py tests/test_response_budget.py`.
 Include `tests/test_streaming_get.py` for the incremental memory check.

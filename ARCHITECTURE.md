@@ -1572,7 +1572,7 @@ Static review: confirm behavior before implementation. Priority is an engineerin
 
 ### 21.6 Qualify async cancellation and cleanup
 
-**Implementation / acceptance:** Wait owned worker until safe, cleanup temp on precommit failure and report postcommit outcome; no unowned background writes.
+**Implementation / acceptance:** Wait owned worker until safe, cleanup temp on precommit failure and report postcommit outcome; no unowned background writes. **Verification evidence:** At `a67694fb0403d9c8e4b4be93eb2eaa42c20280d7` on Debian 13, `python -m pytest -q tests` passed 752 tests on Python 3.10.22 and 3.12.14 with four skips per version. In tests/test_async_attachment_io.py two cancellations while blocked in file or directory sync waited for completion. A failed file sync left the old bytes and no temporary file. Successful publication retained the destination in ForgeAttachmentCommittedOnCancel. A later directory sync failure preserved ForgeAttachmentDurabilityError as its cause. Python 3.10 wrapped the original cancellation in its context. The installed wheel passed 737 tests per HTTPX version (0.28.0 and 0.29.0). Directory sync needs POSIX directory descriptors. [Build](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53295690740) and [CodeQL](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53295690704) passed.
 
 ### 21.7 Support memory-bounded streaming downloads
 
