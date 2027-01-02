@@ -31,8 +31,9 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from .observability import observe_editor_login
 from .settings import Settings
 
 _meta = MetaData()
@@ -142,7 +143,7 @@ editor_login_attempts = Table(
     _meta,
     Column("attempt_key", String(64), primary_key=True),
     Column("failures", Integer, nullable=False),
-    Column("window_started_at", DateTime(timezone=True), nullable=False),
+    Column("window_started_at", DateTime(timezone=True), nullable=False, index=True),
     Column("locked_until", DateTime(timezone=True), nullable=True),
 )
 editor_invitations = Table(
@@ -624,8 +625,24 @@ class EditorIdentityStore:
                 .first()
             )
         if row and row["locked_until"] and _utc(row["locked_until"]) > now:
+            observe_editor_login(blocked=True)
             retry = max(1, int((_utc(row["locked_until"]) - now).total_seconds()))
             raise HTTPException(status_code=429, detail="Too many sign-in attempts", headers={"Retry-After": str(retry)})
+
+    @staticmethod
+    async def _prune_login_attempts(connection: AsyncConnection, now: datetime, window: timedelta) -> int:
+        table = editor_login_attempts
+        expired = and_(
+            table.c.window_started_at < now - window,
+            or_(table.c.locked_until.is_(None), table.c.locked_until <= now),
+        )
+        candidates = select(table.c.attempt_key).where(expired).order_by(table.c.window_started_at, table.c.attempt_key).limit(128)
+        keys = (await connection.scalars(candidates)).all()
+        if not keys:
+            return 0
+        # A second worker may have refreshed a selected row since the read.
+        result = await connection.execute(delete(table).where(table.c.attempt_key.in_(keys), expired))
+        return result.rowcount
 
     async def _record_login_failure(self, attempt_key: str) -> None:
         now = _now()
@@ -650,6 +667,8 @@ class EditorIdentityStore:
                 )
             else:
                 await connection.execute(insert(editor_login_attempts).values(attempt_key=attempt_key, **values))
+            expired = await self._prune_login_attempts(connection, now, window)
+        observe_editor_login(expired=expired)
 
     async def login(self, *, username: str, password: str, client_ip: str, user_agent: str) -> tuple[EditorPrincipal, str]:
         username = username.strip()

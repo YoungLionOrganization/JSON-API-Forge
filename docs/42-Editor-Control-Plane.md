@@ -113,6 +113,22 @@ permission and must satisfy rank and delegation rules. The Founder account
 cannot be disabled or reassigned, even if a caller supplies the current
 revision. These changes return 403 and leave the membership unchanged.
 
+### Sign-in attempt retention
+
+Workers share failed sign-in counters in the internal database. Each recorded
+failure removes up to 128 rows whose `EDITOR_LOGIN_WINDOW_SECONDS` window
+has elapsed and whose lock has ended. Active locks survive cleanup even
+when `EDITOR_LOGIN_LOCK_SECONDS` exceeds the counting window. Successful
+sign-in clears the corresponding counter. Cleanup runs with failed attempts,
+so idle installations can retain expired rows. This limits work per write and
+does not cap the number of distinct active counters.
+
+The Prometheus counter `json_api_forge_editor_login_total` uses three fixed
+outcomes. `failed` counts recorded failures, `blocked` counts lockout refusals,
+and `expired` counts removed rows. No usernames or addresses are labels.
+New databases index `window_started_at`. For older installations, review the
+query plan and provision that index through normal database maintenance.
+
 ### Active account sessions
 
 Use `GET /__forge/editor/v1/auth/sessions` with a bearer session to list your active sessions, newest first. Each item in `sessions` has an opaque `id`, `user_id`, a `current` flag, and UTC timestamps for creation, last activity (updated at most once per minute), absolute expiry and idle expiry. The response disables caching. Use `limit` (1–200, default 50), `offset` (0–1,000,000) and `has_more`. Refresh before making a selection if sessions changed while paging.
