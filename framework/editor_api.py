@@ -20,7 +20,7 @@ import portalocker
 from dotenv import dotenv_values
 from fastapi import APIRouter, FastAPI, HTTPException, Request, Response, UploadFile, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import FileResponse, HTMLResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
 
 from .config import _load_project_dir, _parse_config_json
 from .doctor import is_weak_secret
@@ -98,6 +98,11 @@ class FounderCreate(EditorModel):
 class LoginRequest(EditorModel):
     username: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=1, max_length=256)
+
+
+class RecoveryRequest(EditorModel):
+    recovery_token: SecretStr
+    new_password: SecretStr
 
 
 class InvitationRegistration(FounderCreate):
@@ -821,6 +826,35 @@ def register_editor_api(
             "expires_in": settings.editor_session_ttl_seconds,
             "profile": await store.profile(principal.user_id),
         }
+
+    @router.post("/members/{user_id}/password-recovery", status_code=status.HTTP_201_CREATED)
+    async def issue_recovery(user_id: str, request: Request, response: Response):
+        access = await access_for(request, "members.manage")
+        await throttle(access, "password_recovery.issue", limit=10)
+        response.headers["Cache-Control"] = "no-store"
+        return await store_for(request).issue_recovery(access.principal, user_id, request_id(request))
+
+    @router.post("/auth/recovery/complete", status_code=status.HTTP_204_NO_CONTENT)
+    async def complete_recovery(request: Request):
+        await control.authorize_network(request)
+        effective_ip = client_ip(request, _csv(settings.editor_trusted_proxy_cidrs))
+        await action_limiter.check(f"recover:{effective_ip}", limit=10, window_seconds=60)
+        # Do not echo the submitted credentials in FastAPI validation errors.
+        if request.headers.get("content-type", "").partition(";")[0].strip().lower() != "application/json":
+            raise HTTPException(415, "JSON required")
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > 4096:
+                raise HTTPException(413, "Recovery request too large")
+            raw.extend(chunk)
+        try:
+            body = RecoveryRequest.model_validate_json(raw)
+        except ValidationError:
+            raise HTTPException(422, "Invalid recovery request") from None
+        await store_for(request).complete_recovery(
+            body.recovery_token.get_secret_value(), body.new_password.get_secret_value(), request_id(request)
+        )
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @router.get("/auth/sessions")
     async def sessions(request: Request, response: Response, user_id: str | None = None, limit: int = 50, offset: int = 0):

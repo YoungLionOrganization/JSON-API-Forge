@@ -738,3 +738,119 @@ def test_login_rechecks_account_before_issuing_session(tmp_path, monkeypatch, ch
         )
         assert response.status_code == 401
         assert "access_token" not in response.json()
+
+
+def test_member_recovery_is_founder_only_single_use_and_audited(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    app, _ = _account_app(tmp_path)
+    root = "/__forge/editor/v1"
+    redeem = f"{root}/auth/recovery/complete"
+    sessions = f"{root}/auth/sessions"
+    old = {"username": "worker.one", "password": "Copper falcon maps quiet valleys 84!"}
+    with TestClient(app) as client:
+        founder = {"Authorization": f"Bearer {_founder(client)}"}
+        worker = _register_worker(client, founder)
+        other = {"Authorization": "Bearer " + client.post(f"{root}/auth/login", json=old).json()["access_token"]}
+        worker_id = client.get(sessions, headers=worker).json()["sessions"][0]["user_id"]
+        founder_id = client.get(sessions, headers=founder).json()["sessions"][0]["user_id"]
+        issue = f"{root}/members/{worker_id}/password-recovery"
+        assert client.post(issue).status_code == 401
+        assert client.post(issue, headers=worker).status_code == 403
+        assert client.post(f"{root}/members/{founder_id}/password-recovery", headers=founder).status_code == 403
+        issued = client.post(issue, headers=founder)
+        assert issued.status_code == 201 and issued.headers["cache-control"] == "no-store"
+        assert issued.json()["expires_in"] == 900
+        token = issued.json()["recovery_token"]
+        password = "Silver ridge evening meadow 731!"
+        body = {"recovery_token": token, "new_password": password}
+        assert client.get(sessions, headers={"Authorization": "Bearer " + token}).status_code == 401
+        for invalid in ({"recovery_token": token}, {**body, "new_password": "short"}, {**body, "unused": password}):
+            result = client.post(redeem, json=invalid)
+            assert result.status_code == 422 and token not in result.text and password not in result.text
+        gate = Barrier(2)
+
+        def consume(_):
+            gate.wait(timeout=5)
+            return client.post(redeem, json=body).status_code
+
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            assert sorted(workers.map(consume, range(2))) == [204, 401]
+        assert client.post(redeem, json=body).status_code == 401
+        for credentials in (worker, other):
+            assert client.get(sessions, headers=credentials).status_code == 401
+        assert client.post(f"{root}/auth/login", json=old).status_code == 401
+        assert client.post(f"{root}/auth/login", json={**old, "password": password}).status_code == 200
+        audit = client.get(f"{root}/audit", headers=founder)
+        assert token not in audit.text and password not in audit.text
+        events = [e for e in audit.json()["events"] if e["action"].startswith("password_recovery.")]
+        assert sorted((e["action"], e["actor_id"], e["target"]) for e in events) == [
+            ("password_recovery.complete", worker_id, worker_id),
+            ("password_recovery.issue", founder_id, worker_id),
+        ]
+
+
+def test_recovery_expires_and_is_invalidated_by_rotation_or_disable(tmp_path, monkeypatch):
+    from datetime import timedelta
+
+    from framework import editor_identity
+
+    now = editor_identity._now()
+    monkeypatch.setattr(editor_identity, "_now", lambda: now)
+    app, _ = _account_app(tmp_path)
+    root = "/__forge/editor/v1"
+    with TestClient(app) as client:
+        founder = {"Authorization": f"Bearer {_founder(client)}"}
+        worker = _register_worker(client, founder)
+        user_id = client.get(f"{root}/auth/sessions", headers=worker).json()["sessions"][0]["user_id"]
+        member = f"{root}/members/{user_id}"
+        issue = f"{member}/password-recovery"
+
+        def issue_code():
+            return client.post(issue, headers=founder).json()["recovery_token"]
+
+        def rejected(token):
+            body = {"recovery_token": token, "new_password": "Silver ridge evening meadow 731!"}
+            response = client.post(f"{root}/auth/recovery/complete", json=body)
+            assert response.status_code == 401
+            return response.json()
+
+        first = issue_code()
+        second = issue_code()
+        rotated = rejected(first)
+        now += timedelta(minutes=15)
+        assert rejected(second) == rotated
+        third = issue_code()
+        assert client.put(member, headers=founder, json={"memberships": [], "active": False}).status_code == 204
+        assert client.post(issue, headers=founder).status_code == 404
+        assert client.put(member, headers=founder, json={"memberships": [], "active": True}).status_code == 204
+        assert rejected(third) == rotated
+
+
+def test_recovery_rolls_back_on_audit_failure_and_limits_input(tmp_path, monkeypatch):
+    from framework.editor_identity import EditorIdentityStore
+
+    app, _ = _account_app(tmp_path)
+    root = "/__forge/editor/v1"
+    path = f"{root}/auth/recovery/complete"
+    with TestClient(app, raise_server_exceptions=False) as client:
+        founder = {"Authorization": f"Bearer {_founder(client)}"}
+        worker = _register_worker(client, founder)
+        user_id = client.get(f"{root}/auth/sessions", headers=worker).json()["sessions"][0]["user_id"]
+        issued = client.post(f"{root}/members/{user_id}/password-recovery", headers=founder)
+        body = {"recovery_token": issued.json()["recovery_token"], "new_password": "Silver ridge evening meadow 731!"}
+        assert client.post(path, json={**body, "new_password": "x" * 8192}).status_code == 413
+        broken = json.dumps({**body, "new_password": body["new_password"] + chr(0xD800)})
+        assert client.post(path, content=broken, headers={"Content-Type": "application/json"}).status_code == 422
+
+        def unavailable(*args):
+            raise RuntimeError("audit unavailable")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(EditorIdentityStore, "_account_audit", unavailable)
+            assert client.post(path, json=body).status_code == 500
+        assert client.get(f"{root}/auth/sessions", headers=worker).status_code == 200
+        old = {"username": "worker.one", "password": "Copper falcon maps quiet valleys 84!"}
+        assert client.post(f"{root}/auth/login", json=old).status_code == 200
+        assert client.post(path, json=body).status_code == 204

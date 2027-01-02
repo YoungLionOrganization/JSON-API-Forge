@@ -43,6 +43,8 @@ _PROJECT_SCOPE = re.compile(r"^(?:\*|[A-Za-z0-9](?:[A-Za-z0-9 ._-]{0,62}[A-Za-z0
 _SAFE_PATTERN = re.compile(r"^[A-Za-z0-9*?_.:/ -]{1,160}$")
 _INVITATION_TOKEN = re.compile(r"^jfi_[A-Za-z0-9_-]{40,80}$")
 _CALL_TICKET = re.compile(r"^jfc_[A-Za-z0-9_-]{40,80}$")
+_RECOVERY_TOKEN = re.compile(r"jfe_recovery_[A-Za-z0-9_-]{64}")
+_RECOVERY_SECONDS = 900
 _SESSION_TOKEN = re.compile(r"^jfe_session_[A-Za-z0-9_-]{40,100}$")
 
 EDITOR_PERMISSIONS = frozenset(
@@ -137,6 +139,13 @@ editor_sessions = Table(
     Column("expires_at", DateTime(timezone=True), nullable=False, index=True),
     Column("idle_expires_at", DateTime(timezone=True), nullable=False, index=True),
     Column("revoked", Boolean, nullable=False, default=False),
+)
+editor_recoveries = Table(
+    "_forge_editor_password_recoveries",
+    _meta,
+    Column("user_id", String(36), primary_key=True),
+    Column("token_hash", String(64), nullable=False, unique=True),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
 )
 editor_login_attempts = Table(
     "_forge_editor_login_attempts",
@@ -831,7 +840,7 @@ class EditorIdentityStore:
             )
             if result.rowcount != 1:
                 raise missing
-            await connection.execute(self._session_audit(principal, user_id, request_id, "session.revoke"))
+            await connection.execute(self._account_audit(principal.user_id, user_id, request_id, "session.revoke"))
 
     async def revoke_all_sessions(self, principal: EditorPrincipal, user_id: str | None, request_id: str) -> None:
         scope = self._live_sessions(principal, user_id)
@@ -839,19 +848,86 @@ class EditorIdentityStore:
             result = await connection.execute(update(editor_sessions).where(*scope).values(revoked=True))
             if result.rowcount == 0:
                 raise HTTPException(404, "No active sessions found")
-            await connection.execute(self._session_audit(principal, user_id, request_id, "session.revoke_all"))
+            await connection.execute(self._account_audit(principal.user_id, user_id, request_id, "session.revoke_all"))
 
     @staticmethod
-    def _session_audit(principal: EditorPrincipal, user_id: str | None, request_id: str, action: str):
+    def _account_audit(actor_id: str, user_id: str | None, request_id: str, action: str):
         return insert(editor_audit).values(
             created_at=_now(),
-            actor_id=principal.user_id,
+            actor_id=actor_id,
             action=action,
             project=None,
-            target=user_id if user_id is not None else principal.user_id,
+            target=user_id if user_id is not None else actor_id,
             request_id=request_id[:64],
             detail=_json({}),
         )
+
+    async def issue_recovery(self, principal: EditorPrincipal, user_id: str, request_id: str) -> dict[str, Any]:
+        if principal.legacy or not principal.is_founder or not principal.session_hash:
+            raise HTTPException(403, "A Founder account session is required")
+        raw = "jfe_recovery_" + secrets.token_urlsafe(48)
+        async with self.engine.begin() as connection:
+            user = await self._locked_user(connection, user_id)
+            if not user or not user["active"]:
+                raise HTTPException(404, "Active member not found")
+            if user["is_founder"]:
+                raise HTTPException(403, "Founder recovery is unavailable")
+            await connection.execute(delete(editor_recoveries).where(editor_recoveries.c.user_id == user_id))
+            await connection.execute(
+                insert(editor_recoveries).values(
+                    user_id=user_id, token_hash=_token_hash(raw), expires_at=_now() + timedelta(seconds=_RECOVERY_SECONDS)
+                )
+            )
+            await connection.execute(self._account_audit(principal.user_id, user_id, request_id, "password_recovery.issue"))
+        return {"recovery_token": raw, "expires_in": _RECOVERY_SECONDS}
+
+    async def complete_recovery(self, token: str, password: str, request_id: str) -> None:
+        invalid = HTTPException(401, "Recovery credential is invalid or expired")
+        if not _RECOVERY_TOKEN.fullmatch(token):
+            raise invalid
+        digest = _token_hash(token)
+        # Check the credential before paying the password hashing cost. Recheck on consumption under lock.
+        async with self.engine.connect() as connection:
+            user = (
+                await connection.execute(
+                    select(editor_users.c.id, editor_users.c.username)
+                    .join(editor_recoveries, editor_recoveries.c.user_id == editor_users.c.id)
+                    .where(editor_recoveries.c.token_hash == digest, editor_recoveries.c.expires_at > _now())
+                )
+            ).first()
+        if user is None:
+            raise invalid
+        validate_password(password, user.username, self.settings.editor_password_min_length)
+        password_hash = await asyncio.to_thread(_password_digest, password)
+        async with self.engine.begin() as connection:
+            target = await self._locked_user(connection, user.id)
+            if not target or not target["active"] or target["is_founder"]:
+                raise invalid
+            now = _now()
+            consumed = await connection.execute(
+                delete(editor_recoveries).where(
+                    editor_recoveries.c.user_id == user.id,
+                    editor_recoveries.c.token_hash == digest,
+                    editor_recoveries.c.expires_at > now,
+                )
+            )
+            if consumed.rowcount != 1:
+                raise invalid
+            await connection.execute(
+                update(editor_users).where(editor_users.c.id == user.id).values(password_hash=password_hash, updated_at=now)
+            )
+            await connection.execute(update(editor_sessions).where(editor_sessions.c.user_id == user.id).values(revoked=True))
+            await connection.execute(
+                update(editor_call_tickets)
+                .where(editor_call_tickets.c.user_id == user.id, editor_call_tickets.c.used_at.is_(None))
+                .values(used_at=now)
+            )
+            await connection.execute(
+                update(editor_invitations)
+                .where(editor_invitations.c.created_by == user.id, editor_invitations.c.used_at.is_(None))
+                .values(used_at=now)
+            )
+            await connection.execute(self._account_audit(user.id, user.id, request_id, "password_recovery.complete"))
 
     async def logout(self, principal: EditorPrincipal) -> None:
         if not principal.session_hash:
@@ -1295,6 +1371,7 @@ class EditorIdentityStore:
                 .values(used_at=now)
             )
             if not active:
+                await connection.execute(delete(editor_recoveries).where(editor_recoveries.c.user_id == user_id))
                 await connection.execute(update(editor_sessions).where(editor_sessions.c.user_id == user_id).values(revoked=True))
 
     async def visible_area(self, access: EditorAccess, area_id: str) -> dict[str, Any]:
