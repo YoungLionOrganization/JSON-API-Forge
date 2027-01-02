@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal
 
 
@@ -23,6 +24,16 @@ def safe_error_text(value: Any) -> str:
 
 class ForgeError(RuntimeError):
     """Base exception raised by the JSON API Forge client."""
+
+
+class ForgeAttachmentDurabilityError(ForgeError, OSError):
+    """The destination is visible but the filesystem did not confirm durability."""
+
+    committed = True
+
+    def __init__(self, destination: Path):
+        super().__init__("Attachment committed, but durability is uncertain. Inspect the destination before retrying.")
+        self.destination = destination
 
 
 class ForgePaginationLimit(ForgeError):

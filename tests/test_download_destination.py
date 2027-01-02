@@ -70,3 +70,37 @@ async def test_parent_changed_before_commit_cleans_original_directory(tmp_path, 
     for directory, expected in [(original, b"previous"), (parent, b"other")]:
         assert list(directory.iterdir()) == [directory / "item"]
         assert (directory / "item").read_bytes() == expected
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("after_commit", [False, True])
+async def test_download_distinguishes_file_and_directory_sync_failure(tmp_path, monkeypatch, asynchronous, after_commit):
+    import stat
+
+    import json_api_forge as sdk
+    from json_api_forge import control_plane
+
+    if after_commit and not control_plane._DIRECTORY_FDS:
+        pytest.skip("no directory sync on this platform")
+    target = tmp_path / "document"
+    target.write_bytes(b"previous")
+    sync = os.fsync
+
+    def fail(fd):
+        if stat.S_ISDIR(os.fstat(fd).st_mode) == after_commit:
+            raise OSError("simulated sync failure")
+        sync(fd)
+
+    monkeypatch.setattr(os, "fsync", fail)
+    with pytest.raises(OSError) as error:
+        await download(asynchronous, target, lambda _: httpx.Response(200, content=b"new"))
+    assert list(tmp_path.iterdir()) == [target]
+    if after_commit:
+        assert isinstance(error.value, sdk.ForgeAttachmentDurabilityError)
+        assert error.value.committed is True and error.value.destination == target.resolve()
+        assert isinstance(error.value.__cause__, OSError)
+        assert str(tmp_path) not in str(error.value)
+        assert target.read_bytes() == b"new"
+    else:
+        assert not getattr(error.value, "committed", False)
+        assert target.read_bytes() == b"previous"

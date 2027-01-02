@@ -27,7 +27,7 @@ from .client import (
     _segment,
     _validate_response_budget,
 )
-from .errors import ForgeHTTPError, ForgeSessionError, ForgeSessionExpired
+from .errors import ForgeAttachmentDurabilityError, ForgeHTTPError, ForgeSessionError, ForgeSessionExpired
 from .models import ForgeResponse, JsonObject
 from .options import TransportOptions
 
@@ -233,33 +233,38 @@ def _destination_directory(parent: Path, identity: os.stat_result) -> Iterator[i
 def _atomic_save(target: tuple[Path, os.stat_result], content: bytes) -> Path:
     destination, identity = target
     parent = destination.parent
-    with _destination_directory(parent, identity) as directory:
-        # Keep all operations relative to the same open directory where supported.
-        base = Path() if directory is not None else parent
-        temporary = base / f".forge-{secrets.token_hex(16)}.tmp"
-        flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
-        descriptor = os.open(temporary, flags, 0o600, dir_fd=directory)
-        committed = False
-        try:
-            with os.fdopen(descriptor, "wb") as handle:
-                if directory is None:
-                    _check_parent(parent, identity)
-                handle.write(content)
-                handle.flush()
-                os.fsync(handle.fileno())
-            _check_parent(parent, identity)
-            os.replace(temporary, base / destination.name, src_dir_fd=directory, dst_dir_fd=directory)
-            committed = True
-            if directory is not None:
-                os.fsync(directory)
-        finally:
-            if not committed:
-                if directory is None:
-                    _check_parent(parent, identity)
-                try:
-                    os.unlink(temporary, dir_fd=directory)
-                except FileNotFoundError:
-                    pass
+    committed = False
+    try:
+        with _destination_directory(parent, identity) as directory:
+            # Keep all operations relative to the same open directory where supported.
+            base = Path() if directory is not None else parent
+            temporary = base / f".forge-{secrets.token_hex(16)}.tmp"
+            flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
+            descriptor = os.open(temporary, flags, 0o600, dir_fd=directory)
+            try:
+                with os.fdopen(descriptor, "wb") as handle:
+                    if directory is None:
+                        _check_parent(parent, identity)
+                    handle.write(content)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                _check_parent(parent, identity)
+                os.replace(temporary, base / destination.name, src_dir_fd=directory, dst_dir_fd=directory)
+                committed = True
+                if directory is not None:
+                    os.fsync(directory)
+            finally:
+                if not committed:
+                    if directory is None:
+                        _check_parent(parent, identity)
+                    try:
+                        os.unlink(temporary, dir_fd=directory)
+                    except FileNotFoundError:
+                        pass
+    except OSError as exc:
+        if committed:
+            raise ForgeAttachmentDurabilityError(destination) from exc
+        raise
     return destination
 
 
