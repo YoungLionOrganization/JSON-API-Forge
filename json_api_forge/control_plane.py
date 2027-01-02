@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 import stat
 import tempfile
 from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
@@ -182,39 +183,83 @@ class _MessageHistory:
         return reversed(rows)
 
 
-def _atomic_save(target: str | os.PathLike[str], content: bytes) -> Path:
+_DIRECTORY_FDS = os.name == "posix" and {os.open, os.rename, os.unlink, os.stat} <= os.supports_dir_fd
+
+
+def _download_target(target: str | os.PathLike[str]) -> tuple[Path, os.stat_result]:
     requested = Path(target)
     if requested.name in {"", ".", ".."}:
         raise ValueError("attachment destination must include a file name")
     parent = requested.parent.resolve(strict=True)
-    if not parent.is_dir():
+    identity = parent.lstat()
+    if not stat.S_ISDIR(identity.st_mode):
         raise ValueError("attachment destination parent must be an existing directory")
     destination = parent / requested.name
     try:
         current = destination.lstat()
     except FileNotFoundError:
-        current = None
-    if current is not None and stat.S_ISDIR(current.st_mode):
-        raise ValueError("attachment destination cannot be a directory")
-    descriptor, temporary_name = tempfile.mkstemp(prefix=f".{destination.name}.", dir=parent)
-    temporary = Path(temporary_name)
+        pass
+    else:
+        if stat.S_ISDIR(current.st_mode):
+            raise ValueError("attachment destination cannot be a directory")
+    return destination, identity
+
+
+def _check_parent(parent: Path, identity: os.stat_result) -> None:
     try:
-        if os.name != "nt":
-            os.fchmod(descriptor, 0o600)
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, destination)
-        if os.name != "nt":
-            flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_CLOEXEC", 0)
-            parent_descriptor = os.open(parent, flags)
-            try:
-                os.fsync(parent_descriptor)
-            finally:
-                os.close(parent_descriptor)
+        current = parent.lstat()
+    except OSError as exc:
+        raise ValueError("attachment destination parent changed") from exc
+    if not stat.S_ISDIR(current.st_mode) or not os.path.samestat(identity, current):
+        raise ValueError("attachment destination parent changed")
+
+
+@contextmanager
+def _destination_directory(parent: Path, identity: os.stat_result) -> Iterator[int | None]:
+    _check_parent(parent, identity)
+    if not _DIRECTORY_FDS:
+        yield None
+        return
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    directory = os.open(parent, flags)
+    try:
+        if not os.path.samestat(identity, os.fstat(directory)):
+            raise ValueError("attachment destination parent changed")
+        yield directory
     finally:
-        temporary.unlink(missing_ok=True)
+        os.close(directory)
+
+
+def _atomic_save(target: tuple[Path, os.stat_result], content: bytes) -> Path:
+    destination, identity = target
+    parent = destination.parent
+    with _destination_directory(parent, identity) as directory:
+        # Keep all operations relative to the same open directory where supported.
+        base = Path() if directory is not None else parent
+        temporary = base / f".forge-{secrets.token_hex(16)}.tmp"
+        flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
+        descriptor = os.open(temporary, flags, 0o600, dir_fd=directory)
+        committed = False
+        try:
+            with os.fdopen(descriptor, "wb") as handle:
+                if directory is None:
+                    _check_parent(parent, identity)
+                handle.write(content)
+                handle.flush()
+                os.fsync(handle.fileno())
+            _check_parent(parent, identity)
+            os.replace(temporary, base / destination.name, src_dir_fd=directory, dst_dir_fd=directory)
+            committed = True
+            if directory is not None:
+                os.fsync(directory)
+        finally:
+            if not committed:
+                if directory is None:
+                    _check_parent(parent, identity)
+                try:
+                    os.unlink(temporary, dir_fd=directory)
+                except FileNotFoundError:
+                    pass
     return destination
 
 
@@ -707,6 +752,7 @@ class EditorControlPlaneClient(_ControlPlaneBase):
         attachment_id: str,
         target: str | os.PathLike[str],
     ) -> ForgeResponse[Path]:
+        destination = _download_target(target)
         response = self._request(
             "GET",
             _control_path("attachments", attachment_id),
@@ -715,7 +761,7 @@ class EditorControlPlaneClient(_ControlPlaneBase):
         )
         if not isinstance(response.data, bytes):
             raise ForgeHTTPError(response.status_code, "Attachment response was not binary", response.request_id)
-        return _copy_response(response, _atomic_save(target, response.data))
+        return _copy_response(response, _atomic_save(destination, response.data))
 
     def start_call(self, area_id: str, *, mode: str = "video") -> ForgeResponse[JsonObject]:
         return _object_response(self._request("POST", _control_path("calls"), json_body={"area_id": area_id, "mode": mode}))
@@ -1052,6 +1098,7 @@ class AsyncEditorControlPlaneClient(_ControlPlaneBase):
         attachment_id: str,
         target: str | os.PathLike[str],
     ) -> ForgeResponse[Path]:
+        destination = await run_io(_download_target, target)
         response = await self._request(
             "GET",
             _control_path("attachments", attachment_id),
@@ -1060,7 +1107,7 @@ class AsyncEditorControlPlaneClient(_ControlPlaneBase):
         )
         if not isinstance(response.data, bytes):
             raise ForgeHTTPError(response.status_code, "Attachment response was not binary", response.request_id)
-        return _copy_response(response, await run_io(_atomic_save, target, response.data))
+        return _copy_response(response, await run_io(_atomic_save, destination, response.data))
 
     async def start_call(self, area_id: str, *, mode: str = "video") -> ForgeResponse[JsonObject]:
         return _object_response(await self._request("POST", _control_path("calls"), json_body={"area_id": area_id, "mode": mode}))

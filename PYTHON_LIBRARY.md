@@ -214,7 +214,8 @@ Multipart file uploads are never retried or failed over automatically, even with
 - Adopted access tokens are removed from returned payloads and cleared on logout, close or HTTP 401.
 - Response and attachment sizes are bounded.
 - Uploads open regular non-symlink files with no-follow protection where supported, verify file identity and upload a bounded snapshot.
-- Downloads fsync a private temporary file, atomically replace the requested name and fsync the parent directory on POSIX.
+- Downloads resolve the selected parent and capture its filesystem identity before the request. A detected parent change aborts publication. On supported POSIX systems the SDK creates, replaces and removes the temporary file relative to the verified directory descriptor and syncs the directory after replacement. A final symlink is replaced without modifying its target.
+- Use a private directory with trusted ancestors. On systems without directory descriptors, including Windows, path rechecks cannot prevent a simultaneous rename or junction swap. If that check fails, the SDK avoids deleting through a changed path. A temporary file may remain in the original directory. The SDK cannot protect a directory whose contents are writable by another user.
 - Call tickets travel to the local browser client in the URL fragment; the browser presents the ticket to the same-origin call API; v0.5.2 call-client revision 2 uses HTTP signaling.
 
 These controls reduce common client-side mistakes; they do not replace server authorization, TLS validation, secret storage or endpoint hardening.
