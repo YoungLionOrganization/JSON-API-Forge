@@ -52,7 +52,7 @@ Primary references: [source architecture](docs/01-Architecture.md), [config](doc
 
 ### 1.2 Reject invalid config before route availability
 
-**Implementation / acceptance:** Typed models, strict unknown fields, complete schema/semantic validation and useful JSON path diagnostics; failed candidate cannot replace live route table.
+**Implementation / acceptance:** Typed models, strict unknown fields, complete schema/semantic validation and useful JSON path diagnostics; failed candidate cannot replace live route table. **Verification evidence:** Partial at `e9d66aade085c4df3beaf1d70a8a9478132b0056`. On Linux CPython 3.12.14, `python -m pytest -q --cov=framework` passed 499 tests with 18 skipped. Eight tests failed before adding Draft 2020-12 metaschema checks in `framework/config.py`. The seven field cases in `tests/test_declared_schemas.py` now reject bad nested keywords after merging and report the path without the value. In `tests/test_v051_reload.py`, a failed edit preserved the previous route, excluded the replacement and allowed a separate project to update. Correcting the schema activated the replacement. Generated schemas matched. [Main CI passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53222245555). Reference resolution and complete semantic coverage remain open.
 
 ### 1.3 Define manifest and fragment ownership
 
