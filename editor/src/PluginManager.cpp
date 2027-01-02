@@ -155,6 +155,10 @@ PluginDescriptor readManifest(const QFileInfo &manifest)
     descriptor.id = object.value(QStringLiteral("id")).toString();
     descriptor.name = object.value(QStringLiteral("name")).toString(descriptor.id);
     descriptor.version = object.value(QStringLiteral("version")).toString();
+    const auto publisher = object.value(QStringLiteral("publisher")).toString().trimmed();
+    if (publisher.size() <= 128 && std::all_of(publisher.cbegin(), publisher.cend(), [](QChar c) { return c.isPrint(); })) {
+        descriptor.publisher = publisher;
+    }
     descriptor.apiVersion = object.value(QStringLiteral("apiVersion")).toInt();
     const auto libraryName = object.value(QStringLiteral("library")).toString();
     descriptor.sha256 = object.value(QStringLiteral("sha256")).toString().toLower();

@@ -9,6 +9,7 @@
 #include "VisualDesigner.hpp"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QAction>
 #include <QCryptographicHash>
 #include <QMimeData>
@@ -169,6 +170,7 @@ private slots:
     void localConflictReload();
     void reviewLocalMerge();
     void reviewRemoteOverlap();
+    void nativePluginConsent();
     void localFileChangeNotice();
     void invalidLocalInputPreservesDocument();
     void duplicateMembersKeepOriginalCode();
@@ -374,6 +376,70 @@ void EditorUiTests::localFileChangeNotice()
     QCOMPARE(window.m_codeEditor->toPlainText(), draft);
     window.showWelcome();
     QVERIFY(!notice());
+}
+
+void EditorUiTests::nativePluginConsent()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+#ifdef Q_OS_WIN
+    const auto library = QStringLiteral("fixture.dll");
+#elif defined(Q_OS_MACOS)
+    const auto library = QStringLiteral("libfixture.dylib");
+#else
+    const auto library = QStringLiteral("libfixture.so");
+#endif
+    const QByteArray bytes("inert unsigned fixture");
+    const auto digest = DocumentCodec::sha256(bytes);
+    const auto id = QStringLiteral("example.fixture");
+    const QJsonObject manifest{
+        {QStringLiteral("id"), id}, {QStringLiteral("name"), QStringLiteral("Example")},
+        {QStringLiteral("apiVersion"), ForgeEditor::PluginApiVersion}, {QStringLiteral("version"), QStringLiteral("1.0.0")},
+        {QStringLiteral("publisher"), QStringLiteral("<b>Sample Vendor</b>")},
+        {QStringLiteral("library"), library}, {QStringLiteral("sha256"), digest},
+        {QStringLiteral("permissions"), QJsonArray{QStringLiteral("editor.palette")}},
+    };
+    QVERIFY(DocumentCodec::saveAtomically(directory.filePath(library), bytes, nullptr));
+    QVERIFY(DocumentCodec::saveAtomically(directory.filePath(QStringLiteral("test.forgeplugin.json")),
+                                          QJsonDocument(manifest).toJson(), nullptr));
+    MainWindow window(nullptr, false);
+    delete window.m_pluginManager;
+    window.m_pluginManager = new PluginManager({directory.path()});
+    const auto descriptors = window.m_pluginManager->discover();
+    QCOMPARE(descriptors.size(), 1);
+    QVERIFY2(descriptors.first().error.isEmpty(), qPrintable(descriptors.first().error));
+
+    QTimer timer;
+    int prompts = 0;
+    bool informed = false;
+    connect(&timer, &QTimer::timeout, &window, [&] {
+        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (!dialog) { return; }
+        if (auto *tree = dialog->findChild<QTreeWidget *>()) {
+            tree->topLevelItem(0)->setCheckState(0, Qt::Checked);
+            dialog->accept();
+            return;
+        }
+        auto *details = dialog->findChild<QPlainTextEdit *>(QStringLiteral("pluginTrustDetails"));
+        auto *approve = dialog->findChild<QPushButton *>(QStringLiteral("approveNativeCode"));
+        auto *consent = dialog->findChild<QCheckBox *>();
+        if (!details || !approve || !consent) { dialog->reject(); return; }
+        const auto text = details->toPlainText();
+        informed = !approve->isEnabled() && text.contains(id) && text.contains(digest)
+            && text.contains(QStringLiteral("<b>Sample Vendor</b>")) && text.contains(QStringLiteral("unverified"))
+            && text.contains(QStringLiteral("editor.palette")) && text.contains(QStringLiteral("advisory"));
+        if (++prompts == 1) { dialog->reject(); return; }
+        consent->setChecked(true);
+        approve->click();
+    });
+    timer.start(10);
+    window.managePlugins();
+    QCOMPARE(prompts, 1);
+    QVERIFY(informed);
+    QVERIFY(!window.enabledPluginIds().contains(id));
+    window.managePlugins();
+    QCOMPARE(prompts, 2);
+    QVERIFY(window.enabledPluginIds().contains(id));
 }
 
 void EditorUiTests::reviewRemoteOverlap()

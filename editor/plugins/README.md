@@ -34,6 +34,7 @@ Name the manifest `NAME.forgeplugin.json` and keep the referenced library beside
   "apiVersion": 2,
   "library": "PluginName.so",
   "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "publisher": "Example Tools",
   "permissions": [
     "workspace.read",
     "graph.nodes.register"
@@ -53,7 +54,9 @@ host->addDockWidget(Qt::RightDockWidgetArea, dock);
 host->showStatusMessage("Queue tools ready");
 ```
 
-Plugin-declared permissions are review metadata, not an operating-system sandbox. The Editor rechecks manifest/API/runtime identity and hashes the full binary before `QPluginLoader` executes it.
+When enabling a new ID, review the publisher claim, ID, version, library path, digest and declared permissions. The optional `publisher` is unverified plain text. Missing, non-printable or oversized names (over 128 characters) appear as unknown. Verify publisher identity independently before approving. Cancel aborts the entire pending selection.
+
+Permissions are advisory. An empty list still permits native code to read the user's files, access credentials and open network connections. The Editor rechecks manifest/API/runtime identity and hashes the full binary before `QPluginLoader` executes it.
 
 Plugin graph nodes are preserved in the graph document and rendered on the canvas, but v0.5.2 does not grant native plugins an implicit configuration compiler. Compile preview rejects a custom/design-only node with its type name instead of silently omitting it; plugins may provide a reviewed tool action that emits ordinary Forge fragments and then runs the normal validation workflow.
 

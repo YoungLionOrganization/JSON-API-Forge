@@ -11,6 +11,7 @@ struct PluginDescriptor {
     QString id;
     QString name;
     QString version;
+    QString publisher;
     QString manifestPath;
     QString libraryPath;
     QString sha256;

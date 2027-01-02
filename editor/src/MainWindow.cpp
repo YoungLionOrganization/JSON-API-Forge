@@ -86,6 +86,43 @@ QString currentModeName(bool remote)
 {
     return remote ? QStringLiteral("REMOTE") : QStringLiteral("LOCAL");
 }
+
+bool confirmNativePlugin(QWidget *parent, const PluginDescriptor &plugin)
+{
+    QDialog dialog(parent);
+    dialog.setWindowTitle(MainWindow::tr("Review native plugin access"));
+    ForgeEditorUi::resizeToFit(&dialog, QSize(650, 460));
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *warning = new QLabel(MainWindow::tr(
+        "Native code runs inside the Editor with your desktop account's privileges. "
+        "It can read files, access credentials and use the network. The Editor does not sandbox it."), &dialog);
+    warning->setWordWrap(true);
+    layout->addWidget(warning);
+    auto *details = new QPlainTextEdit(&dialog);
+    details->setObjectName(QStringLiteral("pluginTrustDetails"));
+    details->setReadOnly(true);
+    details->setPlainText(MainWindow::tr(
+        "Plugin: %1 (%2)\nVersion: %3\nPublisher (unverified): %4\n"
+        "Declared permissions (advisory only): %5\nLibrary: %6\nSHA-256: %7\n"
+        "The digest matches the manifest. It does not verify the publisher.")
+        .arg(plugin.name, plugin.id, plugin.version,
+             plugin.publisher.isEmpty() ? MainWindow::tr("unknown") : plugin.publisher,
+             plugin.permissions.isEmpty() ? MainWindow::tr("none declared") : plugin.permissions.join(QStringLiteral(", ")),
+             plugin.libraryPath, plugin.sha256));
+    layout->addWidget(details, 1);
+    auto *consent = new QCheckBox(MainWindow::tr("I trust this plugin to run with my full desktop privileges."), &dialog);
+    layout->addWidget(consent);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, &dialog);
+    auto *enable = buttons->addButton(MainWindow::tr("Enable native code"), QDialogButtonBox::AcceptRole);
+    enable->setObjectName(QStringLiteral("approveNativeCode"));
+    enable->setEnabled(false);
+    buttons->button(QDialogButtonBox::Cancel)->setDefault(true);
+    QObject::connect(consent, &QCheckBox::toggled, enable, &QPushButton::setEnabled);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    return dialog.exec() == QDialog::Accepted && consent->isChecked();
+}
 } // namespace
 
 MainWindow::MainWindow(QWidget *parent, bool restoreLayout)
@@ -2105,17 +2142,17 @@ void MainWindow::managePlugins()
     auto *tree = new QTreeWidget(&dialog);
     tree->setColumnCount(6);
     tree->setHeaderLabels({QStringLiteral("Enabled"), QStringLiteral("Plugin"), QStringLiteral("Version"), QStringLiteral("Status"),
-                           QStringLiteral("Permissions"), QStringLiteral("Manifest")});
+                           tr("Declared permissions"), QStringLiteral("Manifest")});
     tree->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     tree->header()->setSectionResizeMode(5, QHeaderView::Stretch);
     const auto enabled = enabledPluginIds();
-    for (const auto &descriptor : m_pluginManager->discover()) {
+    const auto descriptors = m_pluginManager->discover();
+    for (const auto &descriptor : descriptors) {
         auto *item = new QTreeWidgetItem(tree, {QString(), descriptor.name, descriptor.version,
                                                 descriptor.error.isEmpty() ? QStringLiteral("Compatible") : descriptor.error,
                                                 descriptor.permissions.isEmpty() ? QStringLiteral("none declared")
                                                                                  : descriptor.permissions.join(QStringLiteral(", ")),
                                                 descriptor.manifestPath});
-        item->setData(0, Qt::UserRole, descriptor.id);
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
         item->setCheckState(0, enabled.contains(descriptor.id) ? Qt::Checked : Qt::Unchecked);
         if (!descriptor.error.isEmpty()) {
@@ -2134,7 +2171,9 @@ void MainWindow::managePlugins()
     for (int index = 0; index < tree->topLevelItemCount(); ++index) {
         const auto *item = tree->topLevelItem(index);
         if (!item->isDisabled() && item->checkState(0) == Qt::Checked) {
-            ids.append(item->data(0, Qt::UserRole).toString());
+            const auto &descriptor = descriptors.at(index);
+            if (!enabled.contains(descriptor.id) && !confirmNativePlugin(this, descriptor)) { return; }
+            ids.append(descriptor.id);
         }
     }
     QSettings().setValue(QStringLiteral("plugins/enabledIds"), ids);

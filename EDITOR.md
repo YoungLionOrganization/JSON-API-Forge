@@ -104,7 +104,7 @@ Local native plugins can contribute palette components, graph node types, action
 
 **Plugins → Browse Forge plugin catalog…** reads release metadata from a normal JSON API Forge resource (`/api/<project>/v1/<resource>`). This makes Forge itself the catalog/control plane: the response is bounded and every record's ID, version, HTTPS package URL, digest and permissions are validated. The Editor does not silently download or execute catalog code; an operator reviews the record and copies the package URL before installing the verified native bundle. See `editor/plugins/README.md` for the contracts.
 
-Native plugins execute with the desktop user's privileges. Hash verification detects package changes but is not publisher identity; use signed releases and a trusted distribution channel.
+When enabling a new ID, **Manage plugins…** shows its unverified publisher claim, library, digest and advisory permissions. Verify the package independently. A native plugin can access your files, credentials and network even if it declares no permissions. Check the full-privilege acknowledgement and choose **Enable native code** only if you trust it. Cancel leaves the saved selection unchanged.
 
 ## Build locally
 
