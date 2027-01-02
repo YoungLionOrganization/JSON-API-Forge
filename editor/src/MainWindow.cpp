@@ -2116,6 +2116,9 @@ void MainWindow::importPluginZip()
     QSettings settings;
     auto enabled = settings.value(QStringLiteral("plugins/enabledIds")).toStringList();
     enabled.removeAll(imported.pluginId);
+    auto approvals = settings.value(QStringLiteral("plugins/approvedManifests")).toMap();
+    approvals.remove(imported.pluginId);
+    settings.setValue(QStringLiteral("plugins/approvedManifests"), approvals);
     settings.setValue(QStringLiteral("plugins/enabledIds"), enabled);
     const auto manage = QMessageBox::information(
         this, QStringLiteral("Plugin imported disabled"),
@@ -2145,7 +2148,10 @@ void MainWindow::managePlugins()
                            tr("Declared permissions"), QStringLiteral("Manifest")});
     tree->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     tree->header()->setSectionResizeMode(5, QHeaderView::Stretch);
-    const auto enabled = enabledPluginIds();
+    const auto approvals = pluginApprovals();
+    const auto approved = [&approvals](const PluginDescriptor &plugin) {
+        return !plugin.manifestDigest.isEmpty() && approvals.value(plugin.id).toString() == plugin.manifestDigest;
+    };
     const auto descriptors = m_pluginManager->discover();
     for (const auto &descriptor : descriptors) {
         auto *item = new QTreeWidgetItem(tree, {QString(), descriptor.name, descriptor.version,
@@ -2154,7 +2160,7 @@ void MainWindow::managePlugins()
                                                                                  : descriptor.permissions.join(QStringLiteral(", ")),
                                                 descriptor.manifestPath});
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
-        item->setCheckState(0, enabled.contains(descriptor.id) ? Qt::Checked : Qt::Unchecked);
+        item->setCheckState(0, approved(descriptor) ? Qt::Checked : Qt::Unchecked);
         if (!descriptor.error.isEmpty()) {
             item->setDisabled(true);
         }
@@ -2167,16 +2173,18 @@ void MainWindow::managePlugins()
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }
-    QStringList ids;
+    QVariantMap selected;
     for (int index = 0; index < tree->topLevelItemCount(); ++index) {
         const auto *item = tree->topLevelItem(index);
         if (!item->isDisabled() && item->checkState(0) == Qt::Checked) {
             const auto &descriptor = descriptors.at(index);
-            if (!enabled.contains(descriptor.id) && !confirmNativePlugin(this, descriptor)) { return; }
-            ids.append(descriptor.id);
+            if (!approved(descriptor) && !confirmNativePlugin(this, descriptor)) { return; }
+            selected.insert(descriptor.id, descriptor.manifestDigest);
         }
     }
-    QSettings().setValue(QStringLiteral("plugins/enabledIds"), ids);
+    QSettings settings;
+    settings.setValue(QStringLiteral("plugins/approvedManifests"), selected);
+    settings.setValue(QStringLiteral("plugins/enabledIds"), selected.keys());
     reloadPlugins();
 }
 
@@ -2296,10 +2304,14 @@ void MainWindow::browsePluginCatalog()
     apiKey->clear();
 }
 
-QSet<QString> MainWindow::enabledPluginIds() const
+QVariantMap MainWindow::pluginApprovals() const
 {
-    const auto values = QSettings().value(QStringLiteral("plugins/enabledIds")).toStringList();
-    return QSet<QString>(values.cbegin(), values.cend());
+    const QSettings settings;
+    const auto ids = settings.value(QStringLiteral("plugins/enabledIds")).toStringList();
+    const auto approved = settings.value(QStringLiteral("plugins/approvedManifests")).toMap();
+    QVariantMap selected;
+    for (const auto &id : ids) { selected.insert(id, approved.value(id)); }
+    return selected;
 }
 
 void MainWindow::reloadPlugins()
@@ -2308,7 +2320,7 @@ void MainWindow::reloadPlugins()
         return;
     }
     m_pluginToolBar->clear();
-    const auto messages = m_pluginManager->loadEnabled(enabledPluginIds(), this);
+    const auto messages = m_pluginManager->loadEnabled(pluginApprovals(), this);
     if (!messages.isEmpty()) {
         showStatusMessage(messages.join(QStringLiteral(" · ")), 8000);
     }

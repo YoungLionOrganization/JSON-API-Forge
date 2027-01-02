@@ -2,7 +2,7 @@
 
 #include <QList>
 #include <QPluginLoader>
-#include <QSet>
+#include <QVariantMap>
 #include <QStringList>
 
 #include <forgeeditor/IEditorPlugin.hpp>
@@ -13,6 +13,7 @@ struct PluginDescriptor {
     QString version;
     QString publisher;
     QString manifestPath;
+    QString manifestDigest;
     QString libraryPath;
     QString sha256;
     QStringList permissions;
@@ -37,7 +38,7 @@ public:
     [[nodiscard]] QList<PluginDescriptor> discover() const;
     [[nodiscard]] static PluginImportResult importZip(const QString &archivePath,
                                                        const QString &destinationDirectory);
-    QStringList loadEnabled(const QSet<QString> &enabledIds, ForgeEditor::EditorHost *host);
+    QStringList loadEnabled(const QVariantMap &approvals, ForgeEditor::EditorHost *host);
     void unloadAll();
 
 private:

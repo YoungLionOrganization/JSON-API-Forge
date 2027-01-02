@@ -104,7 +104,7 @@ private:
     void updateConnectionActions();
     void reloadPlugins();
     void restoreWindowLayout();
-    [[nodiscard]] QSet<QString> enabledPluginIds() const;
+    [[nodiscard]] QVariantMap pluginApprovals() const;
 
     ApiClient *m_api = nullptr;
     PluginManager *m_pluginManager = nullptr;

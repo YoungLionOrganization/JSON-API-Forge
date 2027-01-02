@@ -37,6 +37,7 @@
 #include <QSignalSpy>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QStatusBar>
 #include <QTableWidget>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -436,10 +437,24 @@ void EditorUiTests::nativePluginConsent()
     window.managePlugins();
     QCOMPARE(prompts, 1);
     QVERIFY(informed);
-    QVERIFY(!window.enabledPluginIds().contains(id));
+    QVERIFY(!window.pluginApprovals().contains(id));
     window.managePlugins();
     QCOMPARE(prompts, 2);
-    QVERIFY(window.enabledPluginIds().contains(id));
+    QVERIFY(window.pluginApprovals().contains(id));
+    window.managePlugins();
+    QCOMPARE(prompts, 2);
+
+    auto changed = manifest;
+    changed.insert(QStringLiteral("version"), QStringLiteral("2.0.0"));
+    QVERIFY(DocumentCodec::saveAtomically(directory.filePath(QStringLiteral("test.forgeplugin.json")),
+                                          QJsonDocument(changed).toJson(), nullptr));
+    window.reloadPlugins();
+    QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("review required")));
+    window.managePlugins();
+    QCOMPARE(prompts, 3);
+    QSettings().remove(QStringLiteral("plugins/approvedManifests"));
+    window.reloadPlugins();
+    QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("review required")));
 }
 
 void EditorUiTests::reviewRemoteOverlap()

@@ -11,6 +11,7 @@
 #include <QLibrary>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSet>
 #include <QTemporaryDir>
 
 #include "SafeZipReader.hpp"
@@ -146,7 +147,13 @@ PluginDescriptor readManifest(const QFileInfo &manifest)
         return descriptor;
     }
     QJsonParseError parseError;
-    const auto document = QJsonDocument::fromJson(file.readAll(), &parseError);
+    const auto bytes = file.read(128 * 1024 + 1);
+    if (file.error() != QFile::NoError || bytes.size() > 128 * 1024) {
+        descriptor.error = QStringLiteral("Cannot read plugin manifest or it exceeds 128 KiB.");
+        return descriptor;
+    }
+    descriptor.manifestDigest = QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+    const auto document = QJsonDocument::fromJson(bytes, &parseError);
     if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
         descriptor.error = QStringLiteral("Invalid plugin manifest JSON.");
         return descriptor;
@@ -495,16 +502,20 @@ PluginImportResult PluginManager::importZip(const QString &archivePath,
     return result;
 }
 
-QStringList PluginManager::loadEnabled(const QSet<QString> &enabledIds, ForgeEditor::EditorHost *host)
+QStringList PluginManager::loadEnabled(const QVariantMap &approvals, ForgeEditor::EditorHost *host)
 {
     unloadAll();
     QStringList messages;
     for (const auto &descriptor : discover()) {
-        if (!enabledIds.contains(descriptor.id)) {
+        if (!approvals.contains(descriptor.id)) {
             continue;
         }
         if (!descriptor.error.isEmpty()) {
             messages.append(QStringLiteral("%1: %2").arg(descriptor.name, descriptor.error));
+            continue;
+        }
+        if (approvals.value(descriptor.id).toString() != descriptor.manifestDigest) {
+            messages.append(QStringLiteral("%1: review required in Manage plugins").arg(descriptor.id));
             continue;
         }
         auto *loader = new QPluginLoader(descriptor.libraryPath);

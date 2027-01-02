@@ -54,6 +54,8 @@ host->addDockWidget(Qt::RightDockWidgetArea, dock);
 host->showStatusMessage("Queue tools ready");
 ```
 
+**Upgrade note.** Existing ID-only approvals require one fresh review in **Manage plugins…**. Approval covers the exact manifest bytes, including the declared library digest. Any manifest change requires review again, even a formatting change. A matching digest alone does not establish publisher identity. Keep the plugin directory and settings writable only by trusted users.
+
 When enabling a new ID, review the publisher claim, ID, version, library path, digest and declared permissions. The optional `publisher` is unverified plain text. Missing, non-printable or oversized names (over 128 characters) appear as unknown. Verify publisher identity independently before approving. Cancel aborts the entire pending selection.
 
 Permissions are advisory. An empty list still permits native code to read the user's files, access credentials and open network connections. The Editor rechecks manifest/API/runtime identity and hashes the full binary before `QPluginLoader` executes it.
