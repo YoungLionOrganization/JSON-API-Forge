@@ -23,6 +23,7 @@ from .editor_api import EDITOR_PREFIX, register_editor_api
 from .editor_identity import init_editor_identity
 from .observability import measure_stage, metrics_payload, observe, observe_stage
 from .protection import RequestBodyLimitMiddleware, RequestExecutionTimeoutMiddleware, client_ip, host_allowed, ip_allowed, request_is_https
+from .rate_limit import enforce_rate_limit
 from .readiness import ReadinessProbes
 from .routers import register_project_routes
 from .runtime import ProjectRuntime, RuntimeManager
@@ -268,19 +269,6 @@ def create_app(*, apps_dir: Path | str | None = None, _configuration=None, _reus
     def runtime_for_path(path: str) -> ProjectRuntime | None:
         return runtime_manager.for_path(path)
 
-    async def _limiter_check(
-        runtime: ProjectRuntime, identity: str, limit: int, window: int, burst: int | None, *, overflow_policy: str = "global"
-    ) -> None:
-        try:
-            await runtime.limiter.check(identity, limit, window, burst, overflow_policy=overflow_policy)
-        except HTTPException:
-            raise
-        except Exception as exc:
-            if runtime.config.rate_limit.fail_open:
-                log.warning("Rate limiter unavailable; fail_open=true project=%s error=%s", runtime.config.slug, type(exc).__name__)
-                return
-            raise HTTPException(status_code=503, detail="Rate limiter is temporarily unavailable", headers={"Retry-After": "1"}) from exc
-
     @app.middleware("http")
     async def protection_and_context(request: Request, call_next):
         raw_request_id = request.headers.get("X-Request-ID")
@@ -334,7 +322,7 @@ def create_app(*, apps_dir: Path | str | None = None, _configuration=None, _reus
 
                 if cfg.rate_limit.enabled and cfg.rate_limit.pre_auth_enabled:
                     ip = client_ip(request, trusted_proxies)
-                    await _limiter_check(
+                    await enforce_rate_limit(
                         runtime,
                         f"{cfg.slug}:preauth:ip:{ip}",
                         cfg.rate_limit.pre_auth_requests,
@@ -399,7 +387,7 @@ def create_app(*, apps_dir: Path | str | None = None, _configuration=None, _reus
             identity_subject = principal.subject if principal.kind != "anonymous" else f"ip:{client_ip(request, trusted_proxies)}"
             route = request.scope.get("route")
             route_template = getattr(route, "path", None) or request.url.path
-            await _limiter_check(
+            await enforce_rate_limit(
                 runtime,
                 f"{cfg.slug}:{principal.kind}:{identity_subject}:global",
                 principal.rate_requests or cfg.rate_limit.requests,
@@ -407,7 +395,7 @@ def create_app(*, apps_dir: Path | str | None = None, _configuration=None, _reus
                 principal.rate_burst or cfg.rate_limit.burst,
             )
             if cfg.rate_limit.route_requests:
-                await _limiter_check(
+                await enforce_rate_limit(
                     runtime,
                     f"{cfg.slug}:{principal.kind}:{identity_subject}:route:{request.method}:{route_template}",
                     cfg.rate_limit.route_requests,

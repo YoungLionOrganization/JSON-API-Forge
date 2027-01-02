@@ -22,6 +22,7 @@ from ..media import delete_media, get_media_meta, make_signed_media_token, media
 from ..mongo import count_documents, create_document, delete_document, get_document, list_documents, update_document
 from ..operations import execute_idempotent_operation, execute_operation, operation_input_context
 from ..protection import client_ip, host_allowed, ip_allowed, request_is_https
+from ..rate_limit import enforce_rate_limit
 from ..responses import render_response
 from ..security import (
     authenticate_request,
@@ -1048,7 +1049,8 @@ def register_project_routes(*, app, runtime, principal_for, require, hide_intern
                         raise HTTPException(status_code=403, detail="WebSocket origin is not allowed")
                     effective_ip = client_ip(websocket, trusted)
                     if _project.rate_limit.enabled and _project.rate_limit.pre_auth_enabled:
-                        await _rt.limiter.check(
+                        await enforce_rate_limit(
+                            _rt,
                             f"{_project.slug}:preauth:ip:{effective_ip}",
                             _project.rate_limit.pre_auth_requests,
                             _project.rate_limit.pre_auth_window_seconds,
@@ -1059,7 +1061,8 @@ def register_project_routes(*, app, runtime, principal_for, require, hide_intern
                     require(p, _c.subscribe_permission)
                     ws_subject = p.subject if p.kind != "anonymous" else f"ip:{effective_ip}"
                     if _project.rate_limit.enabled:
-                        await _rt.limiter.check(
+                        await enforce_rate_limit(
+                            _rt,
                             f"{_project.slug}:{p.kind}:{ws_subject}:global",
                             p.rate_requests or _project.rate_limit.requests,
                             p.rate_window_seconds or _project.rate_limit.window_seconds,
@@ -1075,7 +1078,8 @@ def register_project_routes(*, app, runtime, principal_for, require, hide_intern
                             break
                         require(p, _c.publish_permission)
                         if _project.rate_limit.enabled:
-                            await _rt.limiter.check(
+                            await enforce_rate_limit(
+                                _rt,
                                 f"{_project.slug}:{p.kind}:{ws_subject}:ws-message:{_c.name}",
                                 _c.websocket_message_requests or p.rate_requests or _project.rate_limit.requests,
                                 _c.websocket_message_window_seconds or p.rate_window_seconds or _project.rate_limit.window_seconds,

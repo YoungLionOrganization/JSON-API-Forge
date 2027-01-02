@@ -1,14 +1,35 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import math
 import time
 from dataclasses import dataclass
 from hashlib import sha256
+from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
 
 from .observability import observe_memory_limiter_buckets, observe_memory_limiter_overflow, observe_memory_limiter_rejection
+
+if TYPE_CHECKING:
+    from .runtime import ProjectRuntime
+
+log = logging.getLogger("json_api_forge")
+
+
+async def enforce_rate_limit(
+    runtime: ProjectRuntime, identity: str, limit: int, window: int, burst: int | None, *, overflow_policy: str = "global"
+) -> None:
+    try:
+        await runtime.limiter.check(identity, limit, window, burst, overflow_policy=overflow_policy)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        if runtime.config.rate_limit.fail_open:
+            log.warning("Rate limiter unavailable; fail_open=true project=%s error=%s", runtime.config.slug, type(exc).__name__)
+            return
+        raise HTTPException(status_code=503, detail="Rate limiter is temporarily unavailable", headers={"Retry-After": "1"}) from exc
 
 
 @dataclass(slots=True)

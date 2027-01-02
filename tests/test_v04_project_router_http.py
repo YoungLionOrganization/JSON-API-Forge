@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
@@ -204,10 +205,11 @@ def _project(tmp_path: Path) -> ProjectConfig:
     )
 
 
-def _build_app(monkeypatch, tmp_path, *, sse=False):
+def _build_app(monkeypatch, tmp_path, *, sse=False, websocket=False):
     import framework.routers.project as router
 
     project = _project(tmp_path)
+    project.event_channels[0].websocket_enabled = websocket
     if sse:
         project.event_channels[0].sse_enabled = True
         project.event_channels[0].heartbeat_seconds = 1
@@ -502,3 +504,58 @@ async def test_idle_sse_survives_heartbeats_and_releases_subscription(monkeypatc
     finally:
         await stream.aclose()
     assert not hub._subscribers.get("updates")
+
+
+@pytest.mark.parametrize("stage", ["preauth", "global", "ws:updates"])
+@pytest.mark.parametrize("fail_open", [False, True])
+async def test_websocket_limiter_outage(monkeypatch, tmp_path, stage, fail_open):
+    from starlette.websockets import WebSocket
+
+    app, runtime = _build_app(monkeypatch, tmp_path, websocket=True)
+    runtime.config.rate_limit.enabled = True
+    runtime.config.rate_limit.fail_open = fail_open
+    checked = []
+
+    async def auth(*args):
+        return Principal(kind="api_key", subject="demo", roles=set(), permissions={"*"})
+
+    async def limit(*args, overflow_policy="global"):
+        checked.append(overflow_policy)
+        if overflow_policy == stage:
+            raise ConnectionError("redis unavailable")
+
+    async def connect(channel, socket, **kwargs):
+        await socket.accept()
+
+    async def disconnect(channel, socket):
+        pass
+
+    monkeypatch.setattr("framework.routers.project.authenticate_request", auth)
+    runtime.limiter.check = limit
+    runtime.event_hub.connect_ws = connect
+    runtime.event_hub.disconnect_ws = disconnect
+    messages = iter(
+        [
+            {"type": "websocket.connect"},
+            {"type": "websocket.receive", "text": "hello"},
+            {"type": "websocket.disconnect", "code": 1000},
+        ]
+    )
+    replies = []
+
+    async def receive():
+        return next(messages)
+
+    async def send(message):
+        replies.append(message)
+
+    path = "/api/p/v1/events/updates/ws"
+    socket = WebSocket({"type": "websocket", "path": path, "headers": [], "client": ("127.0.0.1", 4321)}, receive, send)
+    endpoint = next(route.endpoint for route in app.routes if route.path == path)
+    await endpoint(socket)
+    assert stage in checked
+    assert len(runtime.event_hub.events) == int(fail_open)
+    if fail_open:
+        assert replies[-1]["type"] == "websocket.accept"
+    else:
+        assert replies[-1]["type"] == "websocket.close" and replies[-1]["code"] == 1008
