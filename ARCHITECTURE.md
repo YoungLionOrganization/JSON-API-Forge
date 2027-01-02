@@ -730,7 +730,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/KNOWN_
 - Add regression tests and document behavior/configuration where applicable.
 - Keep unrelated changes out of the PR; run component CI.
 
-This is a static-review finding; reproduce and confirm scope before changing behavior. Do not treat the priority as a verified CVSS rating.
+**Verification evidence:** At `d3c54e0de76de4eb576464fee8fd81f0200b7b2b` on Linux CPython 3.12.14, `python -m pytest -q tests/test_auth_cache_runtime_identity.py tests/test_api_key_inventory.py` passed all 8 tests. Two processes authenticated through independent engines against one SQLite file. After the writer committed revocation, both received 401 with caching disabled and the reader received 401 after the 0.25 s cache window. `framework/security.py:authenticate_request` checks the shared row on every request at TTL zero. A separate fake-clock test includes database latency in the positive TTL. This requires consistent reads and does not cover replica lag or active connections. [Main CI passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53220695874).
 
 ### 10.9 Define bounded JWKS refresh under key rotation
 
@@ -750,7 +750,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framew
 - Add focused regression coverage and document new behavior.
 - Pass main CI with a reviewable, isolated PR.
 
-Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
+**Verification evidence:** At `4a7d407cb7d35d02a2ddfccdc8c1fd79f26f76da` on Linux CPython 3.12.14, `python -m pytest -q --cov=framework` passed 489 tests with 18 skipped. In `tests/test_v052_latency.py`, 50 initial verifications and 25 concurrent verifications after key rotation used two provider fetches total. The old key and wrong issuer returned 401. `tests/test_v052_regressions.py` confirmed per-caller expiry, outage cooldown, failure counts and recovery. `framework/security.py` now joins outstanding refreshes before checking cooldown and `framework/observability.py` counts each fetch once. The provider transport was simulated. [Main CI passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53182919841).
 
 ### 10.10 Define JWT clock skew and maximum token lifetime
 

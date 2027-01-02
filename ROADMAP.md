@@ -149,8 +149,8 @@ Dependencies: 1→2→4; 5/6/11→7/9; 3 before mutation replay; 10/11/14/15 bef
   - [ ] 10.5 Qualify Supabase integration — [Architecture L703–L705](ARCHITECTURE.md#L703-L705)
   - [ ] 10.6 Separate operator and readiness credentials — [Architecture L707–L709](ARCHITECTURE.md#L707-L709)
   - [ ] 10.7 Validate auth cache identity — [Architecture L711–L713](ARCHITECTURE.md#L711-L713)
-  - [ ] 10.8 Propagate API-key revocation across workers — [#53](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/53) — [Architecture L715–L733](ARCHITECTURE.md#L715-L733)
-  - [ ] 10.9 Define bounded JWKS refresh under key rotation — [#74](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/74) — [Architecture L735–L753](ARCHITECTURE.md#L735-L753)
+  - [x] 10.8 Propagate API-key revocation across workers — [#53](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/53) — [Architecture L715–L733](ARCHITECTURE.md#L715-L733)
+  - [x] 10.9 Define bounded JWKS refresh under key rotation — [#74](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/74) — [Architecture L735–L753](ARCHITECTURE.md#L735-L753)
   - [ ] 10.10 Define JWT clock skew and maximum token lifetime — [#75](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/75) — [Architecture L755–L773](ARCHITECTURE.md#L755-L773)
   - [x] 10.11 Bound API-key management listing — [#76](https://github.com/YoungLionOrganization/JSON-API-Forge/issues/76) — [Architecture L775–L793](ARCHITECTURE.md#L775-L793)
 
