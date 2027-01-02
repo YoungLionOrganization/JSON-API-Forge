@@ -1366,7 +1366,7 @@ Source: https://github.com/YoungLionOrganization/JSON-API-Forge/blob/main/framew
 - Add focused regression coverage and document new behavior.
 - Pass main CI with a reviewable, isolated PR.
 
-Static review; confirm reproduction before changing behavior. Impact is engineering priority, not CVSS.
+**Verification evidence:** At `704a988f16aebc4074c5f9bb7f01c561d0555605` on Linux CPython 3.12.14, `python -m pytest -q tests/test_editor_login_retention.py` exercises two SQLite engines, 300 expired keys and a frozen clock. Counts fell from 302 to 175, 48 and 5 on successive failed attempts. The active lock retained its 239-second retry delay. Concurrent failures shared one lock. Cleanup is demand-driven and does not impose a fixed limit on live keys. Full suite 501 passed, 18 skipped. [Main CI passed](https://github.com/YoungLionOrganization/JSON-API-Forge/actions/runs/53223001882).
 
 ### 21.10 Make Editor membership updates concurrency-safe
 
