@@ -714,3 +714,26 @@ async def test_shutdown_discards_candidate_already_starting(tmp_path, monkeypatc
     await asyncio.wait_for(closing, 4)
     assert live.current is original and live.generation == 0
     assert original.context is None and candidates[0].context is None
+
+
+async def test_invalid_declared_schema_cannot_publish_candidate_routes(tmp_path, monkeypatch):
+    root = configure(tmp_path, monkeypatch)
+    write_app(root, "Alpha", "alpha", 1)
+    live = ReloadingForge(root)
+    await live.start()
+    try:
+        payload = write_app(root, "Alpha", "alpha", 2, path="replacement")
+        payload["webhook_docs"] = [{"name": "event", "payload_schema": {"required": "missing-list"}}]
+        (root / "Alpha/app.json").write_text(json.dumps(payload), encoding="utf-8")
+        write_app(root, "Beta", "beta", 3)
+        assert await live.reload_now()
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=live), base_url="http://testserver") as client:
+            assert (await client.get("/api/alpha/v1/info")).json() == {"value": 1}
+            assert (await client.get("/api/alpha/v1/replacement")).status_code == 404
+            assert (await client.get("/api/beta/v1/info")).json() == {"value": 3}
+            payload["webhook_docs"][0]["payload_schema"]["required"] = ["id"]
+            (root / "Alpha/app.json").write_text(json.dumps(payload), encoding="utf-8")
+            assert await live.reload_now()
+            assert (await client.get("/api/alpha/v1/replacement")).json() == {"value": 2}
+    finally:
+        await live.close()

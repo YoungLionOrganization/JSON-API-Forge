@@ -5,11 +5,13 @@ import math
 import os
 import re
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
 from dotenv import dotenv_values
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import SchemaError
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from .safe_regex import validate_safe_pattern, validate_schema_patterns
 from .settings import settings
@@ -252,6 +254,20 @@ class ColumnConfig(ForgeModel):
     max_length: int | None = Field(default=None, ge=1)
 
 
+def _validate_declared_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    # Enforce the parser budgets and linear regex policy before walking the metaschema.
+    validate_schema_patterns(schema)
+    try:
+        Draft202012Validator.check_schema(schema, format_checker=None)
+    except SchemaError as exc:
+        path = ".".join(str(part) for part in exc.absolute_path) or "<root>"
+        raise ValueError(f"Invalid Draft 2020-12 JSON Schema at {path}") from None
+    return schema
+
+
+_DeclaredSchema = Annotated[dict[str, Any], AfterValidator(_validate_declared_schema)]
+
+
 class ResourceConfig(ForgeModel):
     database: str = "primary"
     table: str
@@ -281,18 +297,12 @@ class ResourceConfig(ForgeModel):
     owner_actions: list[Literal["list", "read", "update", "delete"]] = Field(default_factory=list)
     owner_bypass_permission: str | None = None
     cache: ResourceCacheConfig = Field(default_factory=ResourceCacheConfig)
-    create_schema: dict[str, Any] | None = None
-    update_schema: dict[str, Any] | None = None
+    create_schema: _DeclaredSchema | None = None
+    update_schema: _DeclaredSchema | None = None
     batch_enabled: bool = False
     max_batch_size: int = Field(default=100, ge=1, le=5000)
     count_enabled: bool = True
     dependencies: list[str] = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def validate_schemas(self):
-        validate_schema_patterns(self.create_schema)
-        validate_schema_patterns(self.update_schema)
-        return self
 
 
 class MongoDatabaseConfig(ForgeModel):
@@ -323,15 +333,9 @@ class MongoResourceConfig(ForgeModel):
     owner_bypass_permission: str | None = None
     soft_delete_field: str | None = None
     cache: ResourceCacheConfig = Field(default_factory=ResourceCacheConfig)
-    create_schema: dict[str, Any] | None = None
-    update_schema: dict[str, Any] | None = None
+    create_schema: _DeclaredSchema | None = None
+    update_schema: _DeclaredSchema | None = None
     dependencies: list[str] = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def validate_schemas(self):
-        validate_schema_patterns(self.create_schema)
-        validate_schema_patterns(self.update_schema)
-        return self
 
 
 class DependencySpec(ForgeModel):
@@ -400,7 +404,7 @@ class CustomEndpointConfig(ForgeModel):
     tags: list[str] = Field(default_factory=list)
     deprecated: bool = False
     include_in_schema: bool = True
-    input_schema: dict[str, Any] | None = None
+    input_schema: _DeclaredSchema | None = None
     input_mode: Literal["json", "form", "text", "bytes", "none"] = "json"
     parameters: list[RequestParameterSpec] = Field(default_factory=list)
     dependencies: list[str] = Field(default_factory=list)
@@ -414,7 +418,6 @@ class CustomEndpointConfig(ForgeModel):
             raise ValueError("custom endpoint is private by default; set permission or explicit public=true")
         if self.public and self.permission:
             raise ValueError("custom endpoint cannot set both public=true and permission")
-        validate_schema_patterns(self.input_schema)
         return self
 
 
@@ -443,7 +446,7 @@ class OperationConfig(ForgeModel):
     public: bool = False
     permission: str | None = None
     transaction: bool = True
-    input_schema: dict[str, Any] | None = None
+    input_schema: _DeclaredSchema | None = None
     parameters: list[RequestParameterSpec] = Field(default_factory=list)
     statements: list[SQLStatementConfig] = Field(default_factory=list)
     allow_ddl: bool = False
@@ -493,7 +496,6 @@ class OperationConfig(ForgeModel):
             raise ValueError("cached operation references principal context but cache.vary_by_principal=false")
         if self.cache.enabled and "$request.id" in refs:
             raise ValueError("cached operation cannot depend on $request.id")
-        validate_schema_patterns(self.input_schema)
         return self
 
 
@@ -599,12 +601,7 @@ class WebhookDocConfig(ForgeModel):
     method: Literal["POST", "PUT", "PATCH"] = "POST"
     summary: str | None = None
     description: str | None = None
-    payload_schema: dict[str, Any] | None = None
-
-    @model_validator(mode="after")
-    def validate_payload_schema(self):
-        validate_schema_patterns(self.payload_schema)
-        return self
+    payload_schema: _DeclaredSchema | None = None
 
 
 class ObservabilityConfig(ForgeModel):
