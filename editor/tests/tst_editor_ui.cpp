@@ -168,6 +168,7 @@ private slots:
     void localSaveChecksRevision();
     void localConflictReload();
     void reviewLocalMerge();
+    void reviewRemoteOverlap();
     void localFileChangeNotice();
     void invalidLocalInputPreservesDocument();
     void duplicateMembersKeepOriginalCode();
@@ -373,6 +374,47 @@ void EditorUiTests::localFileChangeNotice()
     QCOMPARE(window.m_codeEditor->toPlainText(), draft);
     window.showWelcome();
     QVERIFY(!notice());
+}
+
+void EditorUiTests::reviewRemoteOverlap()
+{
+    MainWindow window(nullptr, false);
+    window.m_remoteMode = true;
+    window.m_currentProject = QStringLiteral("Alpha");
+    const QString path = QStringLiteral("app.json");
+    const QByteArray base(R"({"v":1})");
+    const QByteArray incoming(R"({"v":3})");
+    const auto reviewed = DocumentCodec::sha256(incoming);
+    window.loadDocument(path, base, DocumentCodec::sha256(base));
+    window.m_codeEditor->setPlainText(QStringLiteral(R"({"v":2})"));
+    window.m_pendingSaveDocument = path;
+    window.m_pendingSaveProject = window.m_currentProject;
+    QTimer timer;
+    bool blocked = false;
+    const QString edited = QStringLiteral(R"({"v":4})");
+    connect(&timer, &QTimer::timeout, &window, [&] {
+        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (!dialog) { return; }
+        if (auto *merge = dialog->findChild<QPushButton *>(QStringLiteral("reviewMerge"))) {
+            merge->click();
+        } else if (auto *apply = dialog->findChild<QPushButton *>(QStringLiteral("applyMerge"))) {
+            auto *draft = dialog->findChild<QPlainTextEdit *>(QStringLiteral("mergeDraft"));
+            if (!draft) { dialog->reject(); return; }
+            blocked = !apply->isEnabled() && draft->toPlainText().contains(QStringLiteral("<<<<<<< LOCAL"));
+            draft->setPlainText(edited);
+            if (apply->isEnabled()) { apply->click(); }
+            else { dialog->reject(); }
+        } else { dialog->reject(); }
+    });
+    timer.start(10);
+    window.showSaveConflict({{QStringLiteral("path"), path}, {QStringLiteral("content"), QString::fromUtf8(incoming)},
+                             {QStringLiteral("sha256"), reviewed}});
+    QVERIFY(blocked);
+    QVERIFY(window.m_dirty);
+    QVERIFY(window.m_pendingSaveDocument.isEmpty());
+    QCOMPARE(window.m_currentSha256, reviewed);
+    QCOMPARE(window.m_baseBytes, incoming);
+    QCOMPARE(window.m_codeEditor->toPlainText(), edited);
 }
 
 void EditorUiTests::reviewLocalMerge()
@@ -2105,6 +2147,67 @@ void EditorUiTests::liveServerContract()
     QVERIFY(waitUntil([&] { return founderWindow.m_teamWorkspace->findChild<QTreeWidget *>(QStringLiteral("attachmentList"))->topLevelItemCount() == 2; }));
     QCOMPARE(founderWindowFailures.size(), 0);
     if (!screenshot.isEmpty()) { QVERIFY(founderWindow.grab().save(screenshot + QStringLiteral(".founder.png"))); }
+    // Two sessions start from one real server revision and edit different lines.
+    const auto project = QStringLiteral("Workspace");
+    const auto document = QStringLiteral("app.json");
+    const auto read = QStringLiteral("document:Workspace:app.json");
+    const auto write = QStringLiteral("save:Workspace:app.json");
+    api.fetchDocument(project, document);
+    QVERIFY(awaitPayload(read));
+    const auto initial = QJsonDocument::fromJson(payload.value(QStringLiteral("content")).toString().toUtf8()).object();
+    const auto base = QJsonDocument(initial).toJson();
+    api.saveDocument(project, document, base, payload.value(QStringLiteral("sha256")).toString());
+    QVERIFY(awaitPayload(write));
+    const auto baseSha = payload.value(QStringLiteral("sha256")).toString();
+    founderWindow.m_pendingOpenOperation = read;
+    founderWindow.m_pendingOpenGeneration = founderWindow.m_editGeneration;
+    founderWindow.m_api->fetchDocument(project, document);
+    QVERIFY(waitUntil([&] { return founderWindow.m_currentSha256 == baseSha; }));
+    auto ours = initial;
+    ours.insert(QStringLiteral("name"), QStringLiteral("Reviewed workspace"));
+    founderWindow.m_codeEditor->setPlainText(QString::fromUtf8(QJsonDocument(ours).toJson()));
+    auto theirs = initial;
+    theirs.insert(QStringLiteral("version"), QStringLiteral("1.1.0"));
+    const auto external = QJsonDocument(theirs).toJson();
+    api.saveDocument(project, document, external, baseSha);
+    QVERIFY(awaitPayload(write));
+    const auto externalSha = payload.value(QStringLiteral("sha256")).toString();
+
+    QTimer review;
+    bool sawSaveCopy = false;
+    bool applied = false;
+    connect(&review, &QTimer::timeout, &founderWindow, [&] {
+        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (!dialog) { return; }
+        if (auto *merge = dialog->findChild<QPushButton *>(QStringLiteral("reviewMerge"))) {
+            sawSaveCopy = dialog->findChild<QPushButton *>(QStringLiteral("saveConflictCopy")) != nullptr;
+            merge->click();
+        } else if (auto *apply = dialog->findChild<QPushButton *>(QStringLiteral("applyMerge")); apply && apply->isEnabled()) {
+            applied = true;
+            apply->click();
+        } else { dialog->reject(); }
+    });
+    review.start(10);
+    founderWindow.saveDocument();
+    QVERIFY(waitUntil([&] { return founderWindow.m_pendingSaveDocument.isEmpty(); }));
+    QVERIFY(sawSaveCopy && applied);
+    QCOMPARE(founderWindowFailures.size(), 1);
+    QCOMPARE(founderWindowFailures.first().at(1).toInt(), 409);
+    QCOMPARE(founderWindow.m_currentSha256, externalSha);
+    QCOMPARE(founderWindow.m_baseBytes, external);
+    QVERIFY(founderWindow.m_dirty);
+    ours.insert(QStringLiteral("version"), QStringLiteral("1.1.0"));
+    QCOMPARE(QJsonDocument::fromJson(founderWindow.currentEditorBytes()).object(), ours);
+    api.fetchDocument(project, document);
+    QVERIFY(awaitPayload(read));
+    QCOMPARE(payload.value(QStringLiteral("sha256")).toString(), externalSha);
+    founderWindow.saveDocument();
+    QVERIFY(waitUntil([&] { return !founderWindow.m_dirty; }));
+    review.stop();
+    api.fetchDocument(project, document);
+    QVERIFY(awaitPayload(read));
+    QCOMPARE(QJsonDocument::fromJson(payload.value(QStringLiteral("content")).toString().toUtf8()).object(), ours);
+    QCOMPARE(founderWindowFailures.size(), 1);
     founderWindow.m_api->logout();
     window.m_api->logout();
     worker.logout();

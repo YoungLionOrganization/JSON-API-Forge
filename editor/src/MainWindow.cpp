@@ -1055,15 +1055,7 @@ void MainWindow::saveDocument()
                 QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel);
             if (answer == QMessageBox::Discard) { openLocalDocument(m_currentDocument); }
         } else if (dialog.clickedButton() == copy) {
-            const auto destination = QFileDialog::getSaveFileName(this, QStringLiteral("Save to a new file"), target,
-                                                                  QString(), nullptr, QFileDialog::DontConfirmOverwrite);
-            if (!destination.isEmpty()) {
-                if (!DocumentCodec::saveRevision(destination, bytes, QStringLiteral("new"), error)) {
-                    QMessageBox::warning(this, QStringLiteral("Copy not saved"), error);
-                } else {
-                    showStatusMessage(QStringLiteral("Saved a copy. The original still has unsaved edits."), 8000);
-                }
-            }
+            saveConflictCopy(target, bytes);
         }
         return;
     }
@@ -1815,6 +1807,19 @@ void MainWindow::showApiErrorDialog(const QString &operation, int statusCode,
     }
 }
 
+void MainWindow::saveConflictCopy(const QString &suggestion, const QByteArray &bytes)
+{
+    const auto destination = QFileDialog::getSaveFileName(this, tr("Save to a new file"), suggestion,
+                                                          QString(), nullptr, QFileDialog::DontConfirmOverwrite);
+    if (destination.isEmpty()) { return; }
+    QString error;
+    if (!DocumentCodec::saveRevision(destination, bytes, QStringLiteral("new"), error)) {
+        QMessageBox::warning(this, tr("Copy not saved"), error);
+    } else {
+        showStatusMessage(tr("Saved a copy. The original still has unsaved edits."), 8000);
+    }
+}
+
 bool MainWindow::reviewMerge(const QByteArray &incoming)
 {
     const auto local = currentEditorBytes();
@@ -1900,7 +1905,8 @@ void MainWindow::showSaveConflict(const QJsonObject &serverDocument)
     const auto path = serverDocument.value(QStringLiteral("path")).toString();
     const auto serverBytes = serverDocument.value(QStringLiteral("content")).toString().toUtf8();
     const auto serverSha = serverDocument.value(QStringLiteral("sha256")).toString();
-    if (path.isEmpty() || path != m_pendingSaveDocument
+    if (path.isEmpty() || path != m_pendingSaveDocument || !serverDocument.value(QStringLiteral("content")).isString()
+        || DocumentCodec::sha256(serverBytes) != serverSha
         || m_currentProject != m_pendingSaveProject || m_currentDocument != path) {
         clearPendingSave();
         showApiErrorDialog(QStringLiteral("conflict-document"), 409,
@@ -1930,41 +1936,49 @@ void MainWindow::showSaveConflict(const QJsonObject &serverDocument)
         editor->setLineWrapMode(QPlainTextEdit::NoWrap);
         editor->setPlainText(QString::fromUtf8(bytes));
         layout->addWidget(editor, 1);
-        return editor;
     };
+    const auto generation = m_editGeneration;
     const auto localBytes = currentEditorBytes();
-    auto *localEditor = makeRevision(QStringLiteral("Local unsaved revision"), localBytes);
+    makeRevision(QStringLiteral("Local unsaved revision"), localBytes);
     makeRevision(QStringLiteral("Current server revision"), serverBytes);
     root->addWidget(splitter, 1);
     auto *buttons = new QHBoxLayout;
-    auto *copyLocal = new QPushButton(QStringLiteral("Copy local revision"), &dialog);
+    auto *copyLocal = new QPushButton(tr("Save a copy…"), &dialog);
+    copyLocal->setObjectName(QStringLiteral("saveConflictCopy"));
+    auto *merge = new QPushButton(tr("Merge…"), &dialog);
+    merge->setObjectName(QStringLiteral("reviewMerge"));
     auto *keepLocal = new QPushButton(QStringLiteral("Use local on next save"), &dialog);
     auto *reload = new QPushButton(QStringLiteral("Reload server revision"), &dialog);
     auto *cancel = new QPushButton(QStringLiteral("Cancel"), &dialog);
     buttons->addWidget(copyLocal);
+    buttons->addWidget(merge);
     buttons->addStretch();
     buttons->addWidget(keepLocal);
     buttons->addWidget(reload);
     buttons->addWidget(cancel);
     root->addLayout(buttons);
-    connect(copyLocal, &QPushButton::clicked, &dialog, [localEditor] {
-        QApplication::clipboard()->setText(localEditor->toPlainText());
-    });
-    connect(keepLocal, &QPushButton::clicked, &dialog, [this, &dialog, serverSha, serverBytes] {
+    cancel->setDefault(true);
+    enum Decision { KeepLocal = 2, Reload, SaveCopy, Merge };
+    connect(copyLocal, &QPushButton::clicked, &dialog, [&dialog] { dialog.done(SaveCopy); });
+    connect(merge, &QPushButton::clicked, &dialog, [&dialog] { dialog.done(Merge); });
+    connect(keepLocal, &QPushButton::clicked, &dialog, [&dialog] { dialog.done(KeepLocal); });
+    connect(reload, &QPushButton::clicked, &dialog, [&dialog] { dialog.done(Reload); });
+    connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
+    const int result = dialog.exec();
+    if (generation != m_editGeneration || m_currentProject != m_pendingSaveProject
+        || path != m_currentDocument || path != m_pendingSaveDocument) {
+        showStatusMessage(tr("The open document changed during review. Resolution cancelled."), 8000);
+    } else if (result == SaveCopy) {
+        saveConflictCopy(QFileInfo(path).fileName(), localBytes);
+    } else if (result == Merge) {
+        reviewMerge(serverBytes);
+    } else if (result == KeepLocal) {
         m_currentSha256 = serverSha;
         m_baseBytes = serverBytes;
         setDirty(true);
-        dialog.done(2);
-    });
-    connect(reload, &QPushButton::clicked, &dialog, [this, &dialog, path, serverBytes, serverSha] {
-        loadDocument(path, serverBytes, serverSha);
-        dialog.done(3);
-    });
-    connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
-    const int result = dialog.exec();
-    if (result == 2) {
         showStatusMessage(QStringLiteral("Local revision preserved. The next save will target the reviewed server revision."), 8000);
-    } else if (result == 3) {
+    } else if (result == Reload) {
+        loadDocument(path, serverBytes, serverSha);
         showStatusMessage(QStringLiteral("Reloaded the current server revision."), 5000);
     }
     clearPendingSave();
