@@ -1,6 +1,7 @@
 #include "ApiClient.hpp"
 #include "ChatView.hpp"
 #include "CodeEditor.hpp"
+#include "ConnectionDialog.hpp"
 #include "DocumentCodec.hpp"
 #include "EditorSettings.hpp"
 #include "MainWindow.hpp"
@@ -49,6 +50,7 @@
 #include <QToolButton>
 #include <QTreeWidget>
 
+#include <algorithm>
 #include <functional>
 
 namespace {
@@ -171,6 +173,7 @@ private slots:
     void localConflictReload();
     void reviewLocalMerge();
     void reviewRemoteOverlap();
+    void connectionSecretIsolation();
     void nativePluginConsent();
     void nativePluginRecovery();
     void localFileChangeNotice();
@@ -444,6 +447,53 @@ void EditorUiTests::nativePluginRecovery()
     QString error;
     QVERIFY(DocumentCodec::readLocal(path, disk, error));
     QCOMPARE(disk, original);
+}
+
+void EditorUiTests::connectionSecretIsolation()
+{
+    ConnectionDialog dialog(QUrl(QStringLiteral("https://first.example")));
+    dialog.setInitialMode(ConnectionDialog::AuthenticationMode::JoinInvitation, QStringLiteral("alice"));
+    QComboBox *server = nullptr;
+    QComboBox *mode = nullptr;
+    for (auto *box : dialog.findChildren<QComboBox *>()) {
+        if (box->isEditable()) {
+            server = box;
+        } else {
+            mode = box;
+        }
+    }
+    QVERIFY(server && mode);
+    QList<QLineEdit *> secrets;
+    for (auto *field : dialog.findChildren<QLineEdit *>()) {
+        if (field->echoMode() == QLineEdit::Password) {
+            secrets.append(field);
+        }
+    }
+    QCOMPARE(secrets.size(), 3);
+    auto fill = [&] {
+        for (auto *field : secrets) {
+            field->setText(QStringLiteral("private-test-value"));
+        }
+    };
+    auto empty = [&] {
+        return std::all_of(secrets.cbegin(), secrets.cend(), [](QLineEdit *field) {
+            return field->text().isEmpty() && !field->isUndoAvailable();
+        });
+    };
+    fill();
+    dialog.setInitialMode(ConnectionDialog::AuthenticationMode::JoinInvitation, QStringLiteral("bob"));
+    QVERIFY(empty());
+    fill();
+    mode->setCurrentIndex(0);
+    QVERIFY(empty());
+    fill();
+    auto *http = dialog.findChild<QCheckBox *>();
+    QVERIFY(http);
+    http->setChecked(true);
+    server->setCurrentText(QStringLiteral("https://second.example"));
+    QVERIFY(empty());
+    QVERIFY(dialog.username().isEmpty());
+    QVERIFY(!dialog.allowInsecureHttp());
 }
 
 void EditorUiTests::nativePluginConsent()

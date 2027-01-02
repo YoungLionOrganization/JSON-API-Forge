@@ -111,6 +111,20 @@ ConnectionDialog::ConnectionDialog(const QUrl &lastServer, QWidget *parent)
     buttons->button(QDialogButtonBox::Ok)->setDefault(true);
     connect(buttons, &QDialogButtonBox::accepted, this, &ConnectionDialog::validateAndAccept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    // setText also discards the line edit's undo history.
+    const auto discardSecrets = [this] {
+        m_password->setText({});
+        m_invitation->setText({});
+        m_setupToken->setText({});
+    };
+    connect(m_username, &QLineEdit::textChanged, this, discardSecrets);
+    connect(m_mode, &QComboBox::currentIndexChanged, this, discardSecrets);
+    connect(m_server, &QComboBox::currentTextChanged, this, [this, discardSecrets] {
+        discardSecrets();
+        m_username->setText({});
+        m_displayName->setText({});
+        m_allowHttp->setChecked(false);
+    });
     connect(m_mode, &QComboBox::currentIndexChanged, this, &ConnectionDialog::updateMode);
     layout->addWidget(buttons);
     updateMode(0);
