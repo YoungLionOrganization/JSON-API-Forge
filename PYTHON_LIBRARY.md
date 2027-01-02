@@ -17,6 +17,26 @@ The SDK and the Forge server are separate distributions. Install the server from
 
 All response objects expose the decoded data, HTTP status, server request ID, idempotent replay marker and cache status. Transport, HTTP, response-size, session and cluster failures use typed exceptions.
 
+## Application credentials
+
+`ForgeClient`, `AsyncForgeClient` and `ForgeEndpoint` accept either
+`api_key=...` or `bearer_token=...`. Omit both for anonymous requests.
+Pass just the token value. The SDK adds the Bearer scheme. Set credentials
+on each cluster endpoint to keep them scoped to its origin. A custom client
+factory must apply the appropriate endpoint credentials itself.
+
+An otherwise anonymous client can still pass one `Authorization: Bearer ...`
+header for a single request. Avoid request-level credentials on clusters
+because the same headers follow a request across failover. The SDK rejects
+mixed credentials, duplicate authorization fields regardless of case,
+non-Bearer schemes, `Cookie` and `Proxy-Authorization`. Use the Editor client
+for setup tokens and session management. Applications that previously sent
+multiple credentials must select one before calling the SDK.
+
+The SDK reserves `X-API-Key`, `X-Request-ID`, `Idempotency-Key`, `Host`,
+`Connection`, `Content-Length`, `Transfer-Encoding` and `Accept-Encoding`.
+Use `request_id` and `idempotency_key` for their respective fields.
+
 ## JSON request bodies
 
 Omit `json_body` on `ForgeClient.request` and `AsyncForgeClient.request` to send no JSON body. Pass `json_body=None` to send the four bytes `null` with `Content-Type: application/json` or the media type you supply. An empty dictionary, `False` and `0` send `{}`, `false` and `0` respectively.

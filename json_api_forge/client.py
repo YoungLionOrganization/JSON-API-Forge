@@ -149,17 +149,41 @@ def _operation_snapshot(method: str, path: str, key: str | None, body: Any, enab
     return deepcopy(body)
 
 
+def _validate_credentials(api_key: str | None, bearer_token: str | None) -> None:
+    if api_key is not None and bearer_token is not None:
+        raise ValueError("api_key and bearer_token are mutually exclusive")
+    if api_key is not None and (
+        not isinstance(api_key, str)
+        or not api_key
+        or len(api_key) > 4096
+        or not api_key.isascii()
+        or _controls(api_key)
+        or any(ch.isspace() for ch in api_key)
+    ):
+        raise ValueError("api_key must be a non-empty ASCII value of at most 4096 characters without whitespace or controls")
+    if bearer_token is not None and (
+        not isinstance(bearer_token, str) or len(bearer_token) > 8192 or not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", bearer_token)
+    ):
+        raise ValueError("bearer_token must be a single token of at most 8192 characters")
+
+
 def _headers(
     api_key: str | None,
     request_id: str | None,
     idempotency_key: str | None,
     extra: Mapping[str, str] | None,
+    *,
+    bearer_token: str | None = None,
 ) -> dict[str, str]:
+    _validate_credentials(api_key, bearer_token)
     if request_id is not None and (not isinstance(request_id, str) or not _REQUEST_ID.fullmatch(request_id)):
         raise ValueError("request_id must be a safe identifier of 1 to 64 characters")
     values = {"Accept": _JSON_ACCEPT, "Accept-Encoding": "identity", "X-Request-ID": request_id or str(uuid.uuid4())}
     if api_key:
         values["X-API-Key"] = api_key
+    elif bearer_token is not None:
+        values["Authorization"] = f"Bearer {bearer_token}"
+    has_credential = api_key is not None or bearer_token is not None
     if idempotency_key:
         if not isinstance(idempotency_key, str) or len(idempotency_key) > 256 or _controls(idempotency_key):
             raise ValueError("idempotency_key is too long or contains control characters")
@@ -173,7 +197,19 @@ def _headers(
             or _controls(value)
         ):
             raise ValueError("header names and values must be valid bounded HTTP fields")
-        if name.lower() in {
+        normalized = name.lower()
+        if normalized in {"authorization", "x-forge-setup-token"}:
+            if has_credential:
+                raise ValueError("Only one request credential is permitted")
+            if normalized == "authorization":
+                scheme, _, token = value.partition(" ")
+                if scheme.lower() != "bearer":
+                    raise ValueError("Only Bearer authorization is supported")
+                _validate_credentials(None, token)
+            has_credential = True
+        if normalized in {
+            "cookie",
+            "proxy-authorization",
             "host",
             "connection",
             "content-length",
@@ -430,6 +466,7 @@ class ForgeClient:
         base_url: str,
         *,
         api_key: str | None = None,
+        bearer_token: str | None = None,
         timeout: float = 10.0,
         max_response_bytes: int = 8 * 1024 * 1024,
         max_response_bytes_ceiling: int = _DEFAULT_RESPONSE_CEILING,
@@ -439,10 +476,7 @@ class ForgeClient:
         retry_policy: RetryPolicy | None = None,
         observer: Callable[[RequestAttempt], None] | None = None,
     ):
-        if api_key is not None and (
-            not isinstance(api_key, str) or not api_key or len(api_key) > 4096 or _controls(api_key) or any(ch.isspace() for ch in api_key)
-        ):
-            raise ValueError("api_key must be non-empty, at most 4096 characters, and contain no whitespace or controls")
+        _validate_credentials(api_key, bearer_token)
         if not math.isfinite(timeout) or not 0 < timeout <= 900:
             raise ValueError("timeout must be finite and between 0 and 900 seconds")
         self._max_response_bytes_ceiling = _validate_response_budget(
@@ -450,6 +484,7 @@ class ForgeClient:
         )
         self.max_response_bytes = _validate_response_budget(max_response_bytes, self._max_response_bytes_ceiling)
         self.api_key = api_key
+        self.bearer_token = bearer_token
         url = _base_url(base_url, allow_insecure_http=allow_insecure_http)
         limits = _pool_limits(transport_options, transport)
         self._pool_timeout = transport_options.pool_timeout if transport_options is not None else None
@@ -513,7 +548,11 @@ class ForgeClient:
                         normalized_path,
                         timeout=_attempt_timeout(timeout, self._pool_timeout),
                         params=params,
-                        **_request_parts(json_body, files, _headers(self.api_key, effective_request_id, idempotency_key, headers)),
+                        **_request_parts(
+                            json_body,
+                            files,
+                            _headers(self.api_key, effective_request_id, idempotency_key, headers, bearer_token=self.bearer_token),
+                        ),
                     ) as response:
                         content = _bounded_content(response, response_limit, deadline)
                 finally:
@@ -698,6 +737,7 @@ class AsyncForgeClient:
         base_url: str,
         *,
         api_key: str | None = None,
+        bearer_token: str | None = None,
         timeout: float = 10.0,
         max_response_bytes: int = 8 * 1024 * 1024,
         max_response_bytes_ceiling: int = _DEFAULT_RESPONSE_CEILING,
@@ -707,10 +747,7 @@ class AsyncForgeClient:
         retry_policy: RetryPolicy | None = None,
         observer: Callable[[RequestAttempt], None] | None = None,
     ):
-        if api_key is not None and (
-            not isinstance(api_key, str) or not api_key or len(api_key) > 4096 or _controls(api_key) or any(ch.isspace() for ch in api_key)
-        ):
-            raise ValueError("api_key must be non-empty, at most 4096 characters, and contain no whitespace or controls")
+        _validate_credentials(api_key, bearer_token)
         if not math.isfinite(timeout) or not 0 < timeout <= 900:
             raise ValueError("timeout must be finite and between 0 and 900 seconds")
         self._max_response_bytes_ceiling = _validate_response_budget(
@@ -718,6 +755,7 @@ class AsyncForgeClient:
         )
         self.max_response_bytes = _validate_response_budget(max_response_bytes, self._max_response_bytes_ceiling)
         self.api_key = api_key
+        self.bearer_token = bearer_token
         url = _base_url(base_url, allow_insecure_http=allow_insecure_http)
         limits = _pool_limits(transport_options, transport)
         self._pool_timeout = transport_options.pool_timeout if transport_options is not None else None
@@ -775,7 +813,9 @@ class AsyncForgeClient:
                 normalized_path,
                 timeout=_attempt_timeout(timeout, self._pool_timeout),
                 params=params,
-                **_request_parts(json_body, files, _headers(self.api_key, effective_request_id, idempotency_key, headers)),
+                **_request_parts(
+                    json_body, files, _headers(self.api_key, effective_request_id, idempotency_key, headers, bearer_token=self.bearer_token)
+                ),
             ) as response:
                 return response, await _bounded_content_async(response, response_limit, deadline)
 

@@ -18,7 +18,16 @@ import httpx
 
 from ._deadline import ClusterBudget, validate_timeout
 from ._io import wait_owned
-from .client import AsyncForgeClient, ForgeClient, _operation_snapshot, _relative_path, _route, _segment, _transient_transport_error
+from .client import (
+    AsyncForgeClient,
+    ForgeClient,
+    _operation_snapshot,
+    _relative_path,
+    _route,
+    _segment,
+    _transient_transport_error,
+    _validate_credentials,
+)
 from .errors import ClusterAttempt, ForgeClusterUnavailable, ForgeDuplicateJSONMemberError, ForgeHTTPError, ForgeTransportError
 from .models import ForgeResponse
 from .options import SAFE_READ_METHODS
@@ -44,12 +53,14 @@ def _validate_domain(domain: str) -> None:
 class ForgeEndpoint:
     name: str
     base_url: str
-    api_key: str | None = None
+    api_key: str | None = field(default=None, repr=False)
     weight: int = 1
     allow_insecure_http: bool = False
     shared_idempotency_domain: str | None = None
+    bearer_token: str | None = field(default=None, repr=False, kw_only=True)
 
     def __post_init__(self) -> None:
+        _validate_credentials(self.api_key, self.bearer_token)
         if self.shared_idempotency_domain is not None:
             _validate_domain(self.shared_idempotency_domain)
         if not self.name or len(self.name) > 64 or any(character in self.name for character in "\r\n\0"):
@@ -254,7 +265,12 @@ class ForgeCluster:
                 self._clients[endpoint.name] = (
                     client_factory(endpoint)
                     if client_factory is not None
-                    else ForgeClient(endpoint.base_url, api_key=endpoint.api_key, allow_insecure_http=endpoint.allow_insecure_http)
+                    else ForgeClient(
+                        endpoint.base_url,
+                        api_key=endpoint.api_key,
+                        bearer_token=endpoint.bearer_token,
+                        allow_insecure_http=endpoint.allow_insecure_http,
+                    )
                 )
         except BaseException:
             _close_sync_clients(self._clients.values())
@@ -406,7 +422,9 @@ class ForgeCluster:
 
 
 def _async_endpoint_client(endpoint: ForgeEndpoint) -> AsyncForgeClient:
-    return AsyncForgeClient(endpoint.base_url, api_key=endpoint.api_key, allow_insecure_http=endpoint.allow_insecure_http)
+    return AsyncForgeClient(
+        endpoint.base_url, api_key=endpoint.api_key, bearer_token=endpoint.bearer_token, allow_insecure_http=endpoint.allow_insecure_http
+    )
 
 
 async def _close_async_clients(clients: Iterable[AsyncForgeClient]) -> list[Any]:
