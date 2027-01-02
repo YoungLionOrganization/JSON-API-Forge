@@ -403,6 +403,21 @@ def _pool_limits(options: TransportOptions | None, transport: httpx.BaseTranspor
     return httpx.Limits(max_connections=options.max_connections, max_keepalive_connections=options.max_keepalive_connections)
 
 
+def _tls_verification(base_url: str, options: TransportOptions | None) -> ssl.SSLContext | bool:
+    if options is None or (options.ca_file is None and options.client_cert_file is None):
+        return True
+    if not base_url.startswith("https://"):
+        raise ValueError("TLS file options require HTTPS")
+    if options.ca_file is not None:
+        context = ssl.create_default_context(cafile=options.ca_file)
+    else:
+        context = httpx.create_ssl_context(trust_env=False)
+    if options.client_cert_file is not None:
+        # Supplying a password avoids interactive prompts for encrypted keys.
+        context.load_cert_chain(options.client_cert_file, options.client_key_file, password=b"")
+    return context
+
+
 def _attempt_timeout(timeout: float, pool_timeout: float | None) -> httpx.Timeout:
     return httpx.Timeout(timeout, pool=timeout if pool_timeout is None else min(timeout, pool_timeout))
 
@@ -435,13 +450,15 @@ class ForgeClient:
         )
         self.max_response_bytes = _validate_response_budget(max_response_bytes, self._max_response_bytes_ceiling)
         self.api_key = api_key
+        url = _base_url(base_url, allow_insecure_http=allow_insecure_http)
         limits = _pool_limits(transport_options, transport)
         self._pool_timeout = transport_options.pool_timeout if transport_options is not None else None
         self._timeout = timeout
         self.retry_policy = retry_policy
         self.observer = observer
         self._client = httpx.Client(
-            base_url=_base_url(base_url, allow_insecure_http=allow_insecure_http),
+            base_url=url,
+            verify=_tls_verification(url, transport_options),
             timeout=timeout,
             follow_redirects=False,
             trust_env=False,
@@ -537,7 +554,7 @@ class ForgeClient:
                     raise
                 time.sleep(deadline.before_sleep(policy.delay(attempt, retry_after=exc.retry_after), exc))
                 continue
-            except httpx.HTTPError as exc:
+            except (httpx.HTTPError, ssl.SSLError) as exc:
                 wrapped = ForgeTransportError(safe_error_text(exc))
                 _notify(
                     self.observer,
@@ -701,13 +718,15 @@ class AsyncForgeClient:
         )
         self.max_response_bytes = _validate_response_budget(max_response_bytes, self._max_response_bytes_ceiling)
         self.api_key = api_key
+        url = _base_url(base_url, allow_insecure_http=allow_insecure_http)
         limits = _pool_limits(transport_options, transport)
         self._pool_timeout = transport_options.pool_timeout if transport_options is not None else None
         self._timeout = timeout
         self.retry_policy = retry_policy
         self.observer = observer
         self._client = httpx.AsyncClient(
-            base_url=_base_url(base_url, allow_insecure_http=allow_insecure_http),
+            base_url=url,
+            verify=_tls_verification(url, transport_options),
             timeout=timeout,
             follow_redirects=False,
             trust_env=False,
@@ -814,7 +833,7 @@ class AsyncForgeClient:
                     raise
                 await asyncio.sleep(deadline.before_sleep(policy.delay(attempt, retry_after=exc.retry_after), exc))
                 continue
-            except httpx.HTTPError as exc:
+            except (httpx.HTTPError, ssl.SSLError) as exc:
                 wrapped = ForgeTransportError(safe_error_text(exc))
                 _notify(
                     self.observer,

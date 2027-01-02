@@ -43,6 +43,33 @@ the shorter of the attempt timeout and the optional pool timeout in seconds
 HTTPX `PoolTimeout` cause. The existing retry policy still applies.
 A custom `transport` owns its own pool, so passing both settings is an error.
 
+## Private certificate authorities and mutual TLS
+
+For a private HTTPS endpoint, pass PEM file paths in `TransportOptions` to
+either application or control-plane client. A supplied CA bundle replaces
+the default trust roots for that client. Hostname and chain checks stay on.
+Omit both client files for server-only TLS. Omit `ca_file` to keep the SDK's
+default public roots while presenting a client certificate.
+
+```python
+from json_api_forge import ForgeClient, TransportOptions
+
+tls = TransportOptions(
+    ca_file="/etc/forge/company-ca.pem",
+    client_cert_file="/etc/forge/client-chain.pem",
+    client_key_file="/etc/forge/client-key.pem",
+)
+with ForgeClient("https://forge.example.org", transport_options=tls) as client:
+    status = client.health()
+```
+
+Keep the private key outside the repository and restrict read access to the
+service account. This interface accepts a separate unencrypted PEM key and
+a certificate chain. It never prompts for a password. Create a new client
+after rotating files. TLS options reject plain HTTP and custom transports.
+Use separate clients for different trust domains. A client certificate
+authenticates the TLS connection and grants no Forge permissions by itself.
+
 ## Response limits
 
 Both application clients accept integer byte counts from 1 KiB through

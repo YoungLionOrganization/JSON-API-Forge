@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+from pathlib import Path
 
 from ._deadline import validate_timeout
 
@@ -18,13 +19,21 @@ def _utc_now() -> datetime:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class TransportOptions:
-    """Per-client HTTP connection limits and an optional pool wait cap in seconds."""
+    """Per-client connection limits, optional pool wait cap and verified TLS credentials."""
 
     max_connections: int = 100
     max_keepalive_connections: int | None = None
     pool_timeout: float | None = None
+    ca_file: str | Path | None = field(default=None, repr=False)
+    client_cert_file: str | Path | None = field(default=None, repr=False)
+    client_key_file: str | Path | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
+        for path in (self.ca_file, self.client_cert_file, self.client_key_file):
+            if path is not None and (not isinstance(path, (str, Path)) or not str(path).strip() or "\0" in str(path)):
+                raise ValueError("TLS files must be non-empty paths")
+        if (self.client_cert_file is None) != (self.client_key_file is None):
+            raise ValueError("client_cert_file and client_key_file must be supplied together")
         if type(self.max_connections) is not int or self.max_connections < 1:
             raise ValueError("max_connections must be a positive integer")
         idle = self.max_keepalive_connections
